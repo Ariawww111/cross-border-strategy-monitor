@@ -227,6 +227,7 @@ class AmbiguousBrandRule(BaseModel):
 
     term: str = Field(min_length=1)
     required_context_terms: list[str] = Field(min_length=1)
+    mapped_platform: PlatformName | None = None
 
 
 class PreFilterRulesConfig(BaseModel):
@@ -238,6 +239,7 @@ class PreFilterRulesConfig(BaseModel):
     general_media_extra_terms: list[str] = Field(default_factory=list)
     domestic_ecommerce_exclusions: list[str] = Field(default_factory=list)
     non_ecommerce_chuhai_exclusions: list[str] = Field(default_factory=list)
+    ignored_source_prefixes: list[str] = Field(default_factory=list)
     ambiguous_brand_rules: list[AmbiguousBrandRule] = Field(default_factory=list)
 
 

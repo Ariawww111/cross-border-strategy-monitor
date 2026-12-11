@@ -254,9 +254,15 @@ prefilter_rules:
     - "硬件出海"
     - "机器人出海"
 
+  # 匹配前需剥离的媒体栏头词，防止媒体自身名称（如“36氪出海”）误触发“出海”关键词
+  ignored_source_prefixes:
+    - "36氪出海"
+    - "letschuhai"
+
   # 易与国内业务混淆的歧义品牌词：仅在同时命中跨境语境词时才视为有效信号
   ambiguous_brand_rules:
     - term: "拼多多"
+      mapped_platform: "Temu"
       required_context_terms:
         - "跨境"
         - "Temu"
@@ -268,6 +274,7 @@ prefilter_rules:
         - "关税"
         - "小额豁免"
     - term: "抖音"
+      mapped_platform: "TikTok Shop"
       required_context_terms:
         - "TikTok"
         - "出海"
