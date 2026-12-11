@@ -101,6 +101,48 @@ def test_load_real_probe_candidates_yaml() -> None:
     assert len(cfg.candidates) >= 15
 
 
+def test_locked_mvp_source_decisions_and_prefilter_rules() -> None:
+    cfg = load_probe_config(Path("config/probe_candidates.yaml"))
+    by_id = {c.id: c for c in cfg.candidates}
+    recommended = [c for c in cfg.candidates if c.candidate_role == "recommended"]
+
+    # 20 default-enabled sources: 6 L1 + 5 L1+ + 2 L2 + 7 L3
+    assert len(recommended) == 20
+    assert sum(1 for c in recommended if c.layer == "L1") == 6
+    assert sum(1 for c in recommended if c.layer == "L1+") == 5
+    assert sum(1 for c in recommended if c.layer == "L2") == 2
+    assert sum(1 for c in recommended if c.layer == "L3") == 7
+
+    # Decision 1: L3 covers all 5 platforms with consumer + official seller center apps (7 total)
+    l3_platforms = {c.platform for c in recommended if c.layer == "L3"}
+    assert l3_platforms == {"TikTok Shop", "Lazada", "Temu", "SHEIN", "Shopee"}
+
+    # Decision 2: Vertical L1 sources keep full pool; general commercial media require keyword pre-filter
+    assert by_id["l1_baijing_rss"].pre_filter_mode == "none"
+    assert by_id["l1_egainnews_rss"].pre_filter_mode == "none"
+    for gid in ("l1_huxiu_rss", "l1_tmtpost_rss", "l1_leiphone_rss"):
+        assert by_id[gid].pre_filter_mode == "platform_or_crossborder"
+
+    # Decision 3: 36Kr Chuhai enabled by default AND uses strict platform pre-filter to exclude domestic e-commerce
+    assert by_id["l1_letschuhai_html"].candidate_role == "recommended"
+    assert by_id["l1_letschuhai_html"].pre_filter_mode == "platform_strict"
+
+
+def test_technical_design_doc_completeness() -> None:
+    tdd_path = Path("docs/technical_design.md")
+    assert tdd_path.exists()
+    content = tdd_path.read_text(encoding="utf-8")
+    for required_term in (
+        "ContextProvider",
+        "platform_strict",
+        "state.sqlite3",
+        "trackName",
+        "qwen-plus",
+        "smtp.163.com",
+    ):
+        assert required_term in content
+
+
 def test_parse_rss_and_atom_formats() -> None:
     status_rss, fmt_rss, entries_rss, err_rss = parse_rss_or_atom(
         SAMPLE_RSS_XML, "application/rss+xml"

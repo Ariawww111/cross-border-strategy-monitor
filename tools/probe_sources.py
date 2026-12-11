@@ -41,6 +41,7 @@ DEFAULT_HEADERS = {
 LayerType = Literal["L1", "L1+", "L2", "L3"]
 ParserType = Literal["rss", "itunes_json", "html_shein_newsroom", "html_letschuhai"]
 RoleType = Literal["recommended", "optional", "rejected_control"]
+PreFilterMode = Literal["none", "platform_or_crossborder", "platform_strict", "not_applicable"]
 ProbeStatus = Literal[
     "ok",
     "http_error",
@@ -74,6 +75,7 @@ class CandidateSource(BaseModel):
     url: str
     native_cn_direct: bool = True
     candidate_role: RoleType = "recommended"
+    pre_filter_mode: PreFilterMode = "none"
     platform: str | None = None
     notes: str = ""
 

@@ -1,4 +1,4 @@
-# MVP v0.1 前置抓取探针候选数据源清单（覆盖四层信源 + 典型淘汰对照组）
+# MVP v0.1 经探针实测与人工确认后的四层信源清单（含预筛策略与淘汰对照组记录）
 probe_settings:
   timeout_seconds: 12.0
   default_proxy_url: "http://127.0.0.1:7897"
@@ -25,7 +25,7 @@ probe_settings:
     - "e-commerce"
 
 candidates:
-  # ==================== L1 保底主力层（国内直连可用） ====================
+  # ==================== L1 保底主力层（6 个默认启用，全部国内直连可用） ====================
   - id: "l1_baijing_rss"
     name: "白鲸出海 RSS"
     layer: "L1"
@@ -34,7 +34,8 @@ candidates:
     url: "https://www.baijing.cn/feed"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "出海与跨境垂直头部媒体，原生 RSS 2.0，国内 ICP 备案直连稳定"
+    pre_filter_mode: "none"
+    notes: "出海与跨境垂直头部媒体，原生 RSS 2.0，垂直源全量保留"
 
   - id: "l1_egainnews_rss"
     name: "蓝海亿观网 RSS"
@@ -44,7 +45,8 @@ candidates:
     url: "https://www.egainnews.com/feed"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "跨境电商垂直媒体，高度聚焦平台政策、税务合规、物流与卖家生态"
+    pre_filter_mode: "none"
+    notes: "跨境电商垂直媒体，高度聚焦平台政策、税务合规、物流与卖家生态，垂直源全量保留"
 
   - id: "l1_huxiu_rss"
     name: "虎嗅网 RSS"
@@ -54,7 +56,8 @@ candidates:
     url: "https://rss.huxiu.com/"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "商业战略与大厂出海深度报道（单次返回 60+ 条），国内直连极稳"
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "综合商业战略与大厂出海深度报道，入库前执行本地平台与跨境关键词预筛"
 
   - id: "l1_tmtpost_rss"
     name: "钛媒体 RSS"
@@ -64,7 +67,8 @@ candidates:
     url: "https://www.tmtpost.com/feed"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "科技与全球化商业报道，经常覆盖跨境四小龙战略与财报解读"
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "科技与全球化商业报道，入库前执行本地平台与跨境关键词预筛"
 
   - id: "l1_leiphone_rss"
     name: "雷峰网 RSS"
@@ -74,7 +78,19 @@ candidates:
     url: "https://www.leiphone.com/feed"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "大厂出海与跨境电商独家动态报道，标准 RSS 2.0"
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "大厂出海与跨境电商独家动态报道，入库前执行本地平台与跨境关键词预筛"
+
+  - id: "l1_letschuhai_html"
+    name: "36氪出海（静态列表页）"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "html_letschuhai"
+    url: "https://www.letschuhai.com/recent"
+    native_cn_direct: true
+    candidate_role: "recommended"
+    pre_filter_mode: "platform_strict"
+    notes: "默认开启，按首次抓取时间建基线去重；强制执行严格平台/跨境词预筛以剔除国内电商与非电商出海内容"
 
   - id: "l1_jiemian_rss"
     name: "界面新闻 RSS"
@@ -84,17 +100,8 @@ candidates:
     url: "https://a.jiemian.com/index.php?m=article&a=rss"
     native_cn_direct: true
     candidate_role: "optional"
-    notes: "主流财经媒体，更新极高频，综合财经覆盖广但跨境垂直密度偏低"
-
-  - id: "l1_letschuhai_html"
-    name: "36氪出海（静态列表页）"
-    layer: "L1"
-    confidence_tier: "L2_权威媒体"
-    parser_type: "html_letschuhai"
-    url: "https://www.letschuhai.com/recent"
-    native_cn_direct: true
-    candidate_role: "optional"
-    notes: "36氪旗下独立出海站点，无主站 JS WAF 拦截，无原生 RSS 但静态 HTML 极干净"
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "主流财经媒体，默认关闭备选，若开启须经本地关键词预筛"
 
   - id: "l1_36kr_rss_control"
     name: "36氪主站 RSS（对照组）"
@@ -104,6 +111,7 @@ candidates:
     url: "https://36kr.com/feed"
     native_cn_direct: true
     candidate_role: "rejected_control"
+    pre_filter_mode: "not_applicable"
     notes: "实测对照组：主站已开启阿里云动态 JS WAF，HTTP 200 返回验证 HTML 而非 XML"
 
   - id: "l1_cifnews_rss_control"
@@ -114,9 +122,10 @@ candidates:
     url: "https://www.cifnews.com/feed"
     native_cn_direct: true
     candidate_role: "rejected_control"
+    pre_filter_mode: "not_applicable"
     notes: "实测对照组：无公开原生 RSS 接口（返回 HTTP 404）"
 
-  # ==================== L1+ 增强层（依赖代理，不可达自动降级） ====================
+  # ==================== L1+ 增强层（5 个默认启用，依赖代理，不可达自动降级） ====================
   - id: "l1p_gnews_us_strategy"
     name: "Google News RSS（北美/全球五平台策略定制源）"
     layer: "L1+"
@@ -125,7 +134,8 @@ candidates:
     url: "https://news.google.com/rss/search?q=(%22TikTok+Shop%22+OR+Temu+OR+SHEIN+OR+Shopee+OR+Lazada)+(commission+OR+fee+OR+subsidy+OR+tariff+OR+compliance+OR+fulfillment+OR+policy)+when:7d&hl=en-US&gl=US&ceid=US:en"
     native_cn_direct: false
     candidate_role: "recommended"
-    notes: "精准锁定五大平台+费率/补贴/关税/合规/托管英文报道，信噪比极高"
+    pre_filter_mode: "none"
+    notes: "查询语句已按五平台+策略词精确限定，无需二次拦截"
 
   - id: "l1p_gnews_sg_sea"
     name: "Google News RSS（东南亚电商策略定制源）"
@@ -135,6 +145,7 @@ candidates:
     url: "https://news.google.com/rss/search?q=(%22TikTok+Shop%22+OR+Shopee+OR+Lazada+OR+Temu+OR+SHEIN)+(seller+OR+commission+OR+fee+OR+logistics+OR+policy)+when:7d&hl=en-SG&gl=SG&ceid=SG:en"
     native_cn_direct: false
     candidate_role: "recommended"
+    pre_filter_mode: "none"
     notes: "精准覆盖 Shopee / Lazada / TikTok Shop 东南亚主战场政策与佣金博弈"
 
   - id: "l1p_gnews_zh_platforms"
@@ -145,7 +156,8 @@ candidates:
     url: "https://news.google.com/rss/search?q=(%22TikTok+Shop%22+OR+Temu+OR+SHEIN+OR+Shopee+OR+Lazada)+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
     native_cn_direct: false
     candidate_role: "recommended"
-    notes: "聚合华语财经与跨境媒体对五大平台的近 7 日报道，弥补部分国内媒体无 RSS 的缺口"
+    pre_filter_mode: "none"
+    notes: "聚合华语财经与跨境媒体对五大平台的近 7 日报道"
 
   - id: "l1p_techinasia_rss"
     name: "Tech in Asia RSS"
@@ -155,7 +167,8 @@ candidates:
     url: "https://www.techinasia.com/feed"
     native_cn_direct: false
     candidate_role: "recommended"
-    notes: "东南亚科技与电商最权威英文媒体，高频追踪 Shopee / TikTok Shop(Tokopedia) / Lazada"
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "东南亚科技与电商权威英文媒体，配合本地关键词预筛过滤非电商泛创投快讯"
 
   - id: "l1p_marketplace_pulse_atom"
     name: "Marketplace Pulse Atom"
@@ -165,7 +178,8 @@ candidates:
     url: "https://www.marketplacepulse.com/articles/recent.atom"
     native_cn_direct: false
     candidate_role: "recommended"
-    notes: "全球电商平台策略研究标杆，深度剖析 Temu / SHEIN / TikTok Shop / Amazon 模式演进"
+    pre_filter_mode: "none"
+    notes: "全球电商平台策略研究标杆，深度高、全量保留"
 
   - id: "l1p_momentum_works_rss"
     name: "Momentum Works (The Low Down) RSS"
@@ -175,9 +189,10 @@ candidates:
     url: "https://thelowdown.momentum.asia/feed/"
     native_cn_direct: false
     candidate_role: "optional"
-    notes: "东南亚与中国出海电商顶级战略咨询机构博客，深度高、周更节奏"
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "东南亚与中国出海电商战略咨询机构博客，可插拔备选"
 
-  # ==================== L2 官方补充层（一手官方实锤 L1 置信度） ====================
+  # ==================== L2 官方补充层（2 个默认启用，一手官方实锤 L1 置信度） ====================
   - id: "l2_shein_newsroom"
     name: "SHEIN Group 官方 Newsroom"
     layer: "L2"
@@ -186,7 +201,8 @@ candidates:
     url: "https://www.sheingroup.com/newsroom/"
     native_cn_direct: false
     candidate_role: "recommended"
-    notes: "SHEIN 集团全球官方新闻室，免登录静态 SSR HTML，含官方合规、平台化卖家赋能与物流合作公告"
+    pre_filter_mode: "none"
+    notes: "SHEIN 集团全球官方新闻室，免登录静态 SSR HTML，直标 L1 官方实锤"
 
   - id: "l2_tiktok_newsroom_rss_proxy"
     name: "TikTok 官方 Newsroom（Google News site: 定向源）"
@@ -196,7 +212,8 @@ candidates:
     url: "https://news.google.com/rss/search?q=site:newsroom.tiktok.com+(%22TikTok+Shop%22+OR+seller+OR+commerce+OR+shopping)&hl=en-US&gl=US&ceid=US:en"
     native_cn_direct: false
     candidate_role: "recommended"
-    notes: "规避 TikTok Newsroom 列表接口 403 签名限制，直接通过 site:newsroom.tiktok.com 提取官方一手公告 RSS"
+    pre_filter_mode: "none"
+    notes: "通过 site:newsroom.tiktok.com 定向提取官方一手商城与卖家公告 RSS"
 
   - id: "l2_pdd_ir_rss_control"
     name: "PDD Holdings IR RSS（对照组）"
@@ -206,6 +223,7 @@ candidates:
     url: "https://investor.pddholdings.com/rss/news-releases.xml"
     native_cn_direct: false
     candidate_role: "rejected_control"
+    pre_filter_mode: "not_applicable"
     notes: "实测对照组：受反爬网关拦截返回 HTTP 403"
 
   - id: "l2_shopee_sg_blog_control"
@@ -216,9 +234,10 @@ candidates:
     url: "https://shopee.sg/blog/feed/"
     native_cn_direct: false
     candidate_role: "rejected_control"
+    pre_filter_mode: "not_applicable"
     notes: "实测对照组：虽返回标准 RSS，但内容全为 C 端好物导购 SEO 软文，无平台策略价值"
 
-  # ==================== L3 结构化验证层（iTunes Lookup API，国内直连免鉴权） ====================
+  # ==================== L3 结构化验证层（7 个默认启用，消费者主端+商家端组合） ====================
   - id: "l3_itunes_tiktok_shop_seller_us"
     name: "TikTok Shop Seller Center (iOS US)"
     layer: "L3"
@@ -228,7 +247,8 @@ candidates:
     platform: "TikTok Shop"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "TikTok Shop 官方商家端 App（美区），直接反映商家后台工具与发版节奏"
+    pre_filter_mode: "not_applicable"
+    notes: "TikTok Shop 官方商家端 App（美区），监测 trackName + version + 有效 releaseNotes"
 
   - id: "l3_itunes_tiktok_us"
     name: "TikTok 主端 - Videos, Shop & LIVE (iOS US)"
@@ -239,7 +259,8 @@ candidates:
     platform: "TikTok Shop"
     native_cn_direct: true
     candidate_role: "optional"
-    notes: "TikTok 消费者主端（美区），高频发版，监测 Shop/LIVE 入口级更新"
+    pre_filter_mode: "not_applicable"
+    notes: "TikTok 消费者主端（美区），备选可插拔"
 
   - id: "l3_itunes_lazada_sg"
     name: "Lazada 消费者主端 (iOS SG)"
@@ -250,7 +271,8 @@ candidates:
     platform: "Lazada"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "Lazada 新加坡主端，商店标题（如 All Shipping On Us）与更新说明直接透出免运补贴和大促玩法"
+    pre_filter_mode: "not_applicable"
+    notes: "Lazada 新加坡主端，监测 trackName（免运/大促副标题）+ version + 有效 releaseNotes"
 
   - id: "l3_itunes_lazada_seller_sg"
     name: "Lazada Seller Center (iOS SG)"
@@ -261,7 +283,8 @@ candidates:
     platform: "Lazada"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "Lazada 官方商家端 App，辅助监测商家工具迭代节奏"
+    pre_filter_mode: "not_applicable"
+    notes: "Lazada 官方商家端 App，监测商家工具迭代节奏"
 
   - id: "l3_itunes_temu_us"
     name: "Temu 消费者主端 (iOS US)"
@@ -272,7 +295,8 @@ candidates:
     platform: "Temu"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "Temu 美区核心主端（无独立公开 iOS 商家端），监测发版频率与商店副标题变化"
+    pre_filter_mode: "not_applicable"
+    notes: "Temu 美区核心主端，监测 trackName + version + 有效 releaseNotes"
 
   - id: "l3_itunes_shein_us"
     name: "SHEIN 消费者主端 (iOS US)"
@@ -283,7 +307,8 @@ candidates:
     platform: "SHEIN"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "SHEIN 美区核心主端，高频周更，监测发版节奏与营销节点文案"
+    pre_filter_mode: "not_applicable"
+    notes: "SHEIN 美区核心主端，监测 trackName + version + 有效 releaseNotes"
 
   - id: "l3_itunes_shopee_sg"
     name: "Shopee 消费者主端 (iOS SG)"
@@ -294,7 +319,8 @@ candidates:
     platform: "Shopee"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "Shopee 新加坡主端，标题体现大促档期且 Release Notes 会详细列出功能更新项"
+    pre_filter_mode: "not_applicable"
+    notes: "Shopee 新加坡主端，监测 trackName（大促档期）+ version + 有效 releaseNotes"
 
   - id: "l3_itunes_shopee_seller_sg"
     name: "Shopee Seller Center (iOS SG)"
@@ -305,4 +331,5 @@ candidates:
     platform: "Shopee"
     native_cn_direct: true
     candidate_role: "recommended"
-    notes: "Shopee 官方商家中心 App，更新说明明确包含卖家沟通、商品管理等功能改动"
+    pre_filter_mode: "not_applicable"
+    notes: "Shopee 官方商家中心 App，监测卖家工具与沟通/商品管理功能更新"
