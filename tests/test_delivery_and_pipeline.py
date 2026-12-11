@@ -375,6 +375,23 @@ def test_archiver_and_smtp_notifier_multipart_alternative(tmp_path: Path) -> Non
     with pytest.raises(SMTPDeliveryError):
         bad_notifier.send(rendered)
 
+    # NetEase 163 port 465 timeout automatically falls back to official SSL port 994
+    fallback_sent: list[dict[str, Any]] = []
+    attempted_ports: list[int] = []
+
+    class Port465BlockedSMTP(FakeSMTPServer):
+        def __call__(self, host: str, port: int, timeout: float = 30.0):
+            attempted_ports.append(port)
+            if port == 465:
+                raise TimeoutError("Simulated port 465 handshake timeout")
+            return super().__call__(host, port, timeout=timeout)
+
+    fb_notifier = SMTPNotifier(cfg.env, smtp_factory=Port465BlockedSMTP(fallback_sent))
+    fb_notifier.send(rendered)
+    assert attempted_ports == [465, 994]
+    assert len(fallback_sent) == 1
+    assert fallback_sent[0]["port"] == 994
+
     # Missing SMTP credentials raises ConfigValidationError
     empty_notifier = SMTPNotifier(EnvSecretsConfig.from_mapping({}))
     with pytest.raises(ConfigValidationError):
