@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f6f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:#1f2937;line-height:1.6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f6f9;padding:20px 10px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:760px;background-color:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb;">
+          <!-- Header -->
+          <tr>
+            <td style="background-color:#0f172a;color:#ffffff;padding:22px 26px;">
+              <div style="font-size:12px;letter-spacing:0.6px;color:#94a3b8;text-transform:uppercase;">
+                Platform Strategy Monitor Agent · {{ report.report_date }}
+              </div>
+              <h1 style="margin:6px 0 10px 0;font-size:21px;font-weight:700;color:#ffffff;">
+                跨境电商平台策略监测简报
+              </h1>
+              <div>
+                {% if report.highest_severity.value == 'P0' %}
+                <span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:#dc2626;color:#ffffff;font-size:12px;font-weight:700;">{{ severity_badge }}</span>
+                {% elif report.highest_severity.value == 'P1' %}
+                <span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:#d97706;color:#ffffff;font-size:12px;font-weight:700;">{{ severity_badge }}</span>
+                {% else %}
+                <span style="display:inline-block;padding:3px 10px;border-radius:999px;background-color:#16a34a;color:#ffffff;font-size:12px;font-weight:700;">{{ severity_badge }}</span>
+                {% endif %}
+                <span style="margin-left:8px;font-size:12px;color:#cbd5e1;">Run ID: {{ report.run_id }}</span>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Section 1: TL;DR -->
+          <tr>
+            <td style="padding:22px 26px 10px 26px;">
+              <h2 style="margin:0 0 10px 0;font-size:16px;color:#0f172a;border-left:4px solid #2563eb;padding-left:10px;">
+                一、TL;DR 核心结论
+              </h2>
+              <div style="background-color:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:12px 16px;">
+                {% if report.tldr %}
+                <ul style="margin:0;padding-left:18px;color:#1e3a8a;font-size:14px;">
+                  {% for line in report.tldr %}
+                  <li style="margin-bottom:6px;">{{ line }}</li>
+                  {% endfor %}
+                </ul>
+                {% else %}
+                <p style="margin:0;font-size:14px;color:#1e3a8a;">今日五大平台策略整体平稳，无重大异动。</p>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+
+          <!-- Section 2: Radar Table -->
+          <tr>
+            <td style="padding:14px 26px 10px 26px;">
+              <h2 style="margin:0 0 10px 0;font-size:16px;color:#0f172a;border-left:4px solid #2563eb;padding-left:10px;">
+                二、异动雷达总览表
+              </h2>
+              {% if report.radar_table %}
+              <table width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;">
+                <thead>
+                  <tr style="background-color:#f8fafc;color:#334155;text-align:left;">
+                    <th style="border-bottom:1px solid #e5e7eb;">平台</th>
+                    <th style="border-bottom:1px solid #e5e7eb;">策略维度</th>
+                    <th style="border-bottom:1px solid #e5e7eb;">动态概要</th>
+                    <th style="border-bottom:1px solid #e5e7eb;white-space:nowrap;">重要度</th>
+                    <th style="border-bottom:1px solid #e5e7eb;white-space:nowrap;">置信度</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for row in report.radar_table %}
+                  <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="font-weight:600;color:#0f172a;white-space:nowrap;">{{ row.platform.value }}</td>
+                    <td style="color:#475569;white-space:nowrap;">{{ row.dimension.value }}</td>
+                    <td style="color:#1f2937;">{{ row.event_title }}</td>
+                    <td style="white-space:nowrap;">
+                      {% if row.severity.value == 'P0' %}
+                      <span style="padding:2px 7px;border-radius:4px;background-color:#fee2e2;color:#b91c1c;font-weight:700;">P0</span>
+                      {% elif row.severity.value == 'P1' %}
+                      <span style="padding:2px 7px;border-radius:4px;background-color:#fef3c7;color:#b45309;font-weight:700;">P1{% if row.needs_verification %}·待核实{% endif %}</span>
+                      {% else %}
+                      <span style="padding:2px 7px;border-radius:4px;background-color:#f1f5f9;color:#475569;">常规{% if row.needs_verification %}·待核实{% endif %}</span>
+                      {% endif %}
+                    </td>
+                    <td style="color:#475569;white-space:nowrap;">{{ row.confidence_tier.display_label }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+              {% else %}
+              <p style="margin:0;font-size:13px;color:#64748b;">今日无新增策略异动条目。</p>
+              {% endif %}
+            </td>
+          </tr>
+
+          <!-- Section 3: Key Events Deep Dive -->
+          <tr>
+            <td style="padding:14px 26px 10px 26px;">
+              <h2 style="margin:0 0 12px 0;font-size:16px;color:#0f172a;border-left:4px solid #2563eb;padding-left:10px;">
+                三、重点动态深度解读（平台策略运营三问）
+              </h2>
+              {% if report.key_events %}
+                {% for card in report.key_events %}
+                <div style="border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;margin-bottom:14px;background-color:#ffffff;">
+                  <div style="margin-bottom:8px;">
+                    {% if card.severity.value == 'P0' %}
+                    <span style="display:inline-block;padding:2px 8px;border-radius:4px;background-color:#dc2626;color:#ffffff;font-size:12px;font-weight:700;">P0 重大异动</span>
+                    {% elif card.severity.value == 'P1' %}
+                    <span style="display:inline-block;padding:2px 8px;border-radius:4px;background-color:#d97706;color:#ffffff;font-size:12px;font-weight:700;">P1 重要关注{% if card.needs_verification %}·待核实{% endif %}</span>
+                    {% else %}
+                    <span style="display:inline-block;padding:2px 8px;border-radius:4px;background-color:#64748b;color:#ffffff;font-size:12px;font-weight:700;">常规{% if card.needs_verification %}·待核实{% endif %}</span>
+                    {% endif %}
+                    <span style="display:inline-block;padding:2px 8px;border-radius:4px;background-color:#e0f2fe;color:#0369a1;font-size:12px;margin-left:4px;">{{ card.confidence_tier.display_label }}</span>
+                    <span style="display:inline-block;font-size:12px;color:#64748b;margin-left:6px;">
+                      {% for p in card.platforms %}{{ p.value }}{% if not loop.last %} / {% endif %}{% endfor %}
+                      ·
+                      {% for d in card.dimensions %}{{ d.value }}{% if not loop.last %} / {% endif %}{% endfor %}
+                    </span>
+                  </div>
+
+                  <h3 style="margin:0 0 8px 0;font-size:15px;color:#0f172a;">{{ loop.index }}. {{ card.event_title }}</h3>
+                  <p style="margin:0 0 10px 0;font-size:13px;color:#334155;"><strong>事实摘要：</strong>{{ card.summary }}</p>
+
+                  <div style="background-color:#f8fafc;border-radius:6px;padding:10px 12px;font-size:13px;color:#1f2937;">
+                    <p style="margin:0 0 6px 0;"><strong style="color:#1d4ed8;">① 平台意图：</strong>{{ card.platform_intent }}</p>
+                    <p style="margin:0 0 6px 0;"><strong style="color:#047857;">② 双边生态影响：</strong>{{ card.ecosystem_impact }}</p>
+                    <p style="margin:0;"><strong style="color:#b45309;">③ 策略启示与应对选项：</strong>{{ card.strategy_implications }}</p>
+                  </div>
+
+                  {% if card.references %}
+                  <div style="margin-top:8px;font-size:12px;color:#64748b;">
+                    <strong>溯源链接：</strong>
+                    {% for ref in card.references %}
+                    <a href="{{ ref.url }}" style="color:#2563eb;text-decoration:none;">[{{ ref.source_name }}] {{ ref.title }}</a>{% if not loop.last %} ； {% endif %}
+                    {% endfor %}
+                  </div>
+                  {% endif %}
+                </div>
+                {% endfor %}
+              {% else %}
+              <p style="margin:0;font-size:13px;color:#64748b;">今日无需要深度拆解的重点平台策略异动。</p>
+              {% endif %}
+            </td>
+          </tr>
+
+          <!-- Section 4: App Updates Summary -->
+          <tr>
+            <td style="padding:10px 26px 10px 26px;">
+              <h2 style="margin:0 0 8px 0;font-size:16px;color:#0f172a;border-left:4px solid #2563eb;padding-left:10px;">
+                四、App 发版与增量变化摘要
+              </h2>
+              <p style="margin:0 0 8px 0;font-size:13px;color:#334155;">{{ report.app_updates_summary }}</p>
+              {% if substantive_apps %}
+              <table width="100%" cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-size:12px;border:1px solid #e5e7eb;">
+                <tr style="background-color:#f8fafc;text-align:left;color:#475569;">
+                  <th style="border-bottom:1px solid #e5e7eb;">App 信源</th>
+                  <th style="border-bottom:1px solid #e5e7eb;">变更字段</th>
+                  <th style="border-bottom:1px solid #e5e7eb;">旧态 → 新态</th>
+                </tr>
+                {% for d in substantive_apps %}
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                  <td style="font-weight:600;color:#0f172a;">{{ d.source_name }}</td>
+                  <td style="color:#475569;">{{ d.changed_fields | join(', ') }}</td>
+                  <td style="color:#1f2937;">
+                    {% if d.previous %}{{ d.previous.track_name }} v{{ d.previous.version }}{% else %}首次记录{% endif %}
+                    → <strong>{{ d.current.track_name }} v{{ d.current.version }}</strong>
+                  </td>
+                </tr>
+                {% endfor %}
+              </table>
+              {% endif %}
+            </td>
+          </tr>
+
+          <!-- Section 5: Pluggable Inventory Insights (only when enabled & matched) -->
+          {% if report.inventory_insights %}
+          <tr>
+            <td style="padding:10px 26px 14px 26px;">
+              <h2 style="margin:0 0 8px 0;font-size:16px;color:#0f172a;border-left:4px solid #7c3aed;padding-left:10px;">
+                五、结合家底与关注框架的延伸提示
+              </h2>
+              <div style="background-color:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;padding:10px 14px;">
+                <ul style="margin:0;padding-left:18px;font-size:13px;color:#581c87;">
+                  {% for insight in report.inventory_insights %}
+                  <li style="margin-bottom:4px;">{{ insight }}</li>
+                  {% endfor %}
+                </ul>
+              </div>
+            </td>
+          </tr>
+          {% endif %}
+
+          <!-- Footer: Source Health Disclosure -->
+          <tr>
+            <td style="background-color:#f8fafc;border-top:1px solid #e5e7eb;padding:14px 26px;font-size:12px;color:#64748b;">
+              <div><strong>信源健康度披露：</strong>{{ report.source_health_summary }}</div>
+              <div style="margin-top:4px;">本简报由 Platform Strategy Monitor Agent 自动生成并已完成本地归档。</div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

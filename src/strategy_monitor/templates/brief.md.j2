@@ -1,0 +1,86 @@
+# {{ subject }}
+
+- **简报日期**：{{ report.report_date }}
+- **运行编号**：`{{ report.run_id }}`
+- **运行模式**：`{{ report.run_mode.value }}`
+- **最高异动级别**：**{{ severity_badge }}**
+
+---
+
+## 一、TL;DR 核心结论
+
+{% if report.tldr %}
+{% for line in report.tldr %}
+- {{ line }}
+{% endfor %}
+{% else %}
+- 今日五大平台策略整体平稳，无重大异动。
+{% endif %}
+
+---
+
+## 二、异动雷达总览表
+
+{% if report.radar_table %}
+| 平台 | 策略维度 | 动态概要 | 重要度 | 信源置信度 |
+| :--- | :--- | :--- | :---: | :---: |
+{% for row in report.radar_table %}
+| {{ row.platform.value }} | {{ row.dimension.value }} | {{ row.event_title }} | {{ row.severity.display_label }}{% if row.needs_verification %}·待核实{% endif %} | {{ row.confidence_tier.display_label }} |
+{% endfor %}
+{% else %}
+今日无新增策略异动条目。
+{% endif %}
+
+---
+
+## 三、重点动态深度解读（平台策略运营三问）
+
+{% if report.key_events %}
+{% for card in report.key_events %}
+### {{ loop.index }}. [{{ card.severity.display_label }}{% if card.needs_verification %}·待核实{% endif %} | {{ card.confidence_tier.display_label }}] {{ card.event_title }}
+
+- **涉及平台**：{{ card.platforms | map(attribute='value') | join(' / ') }}
+- **策略维度**：{{ card.dimensions | map(attribute='value') | join(' / ') }}
+- **事实摘要**：{{ card.summary }}
+- **① 平台意图**：{{ card.platform_intent }}
+- **② 双边生态影响**：{{ card.ecosystem_impact }}
+- **③ 策略启示与应对选项**：{{ card.strategy_implications }}
+{% if card.references %}
+- **原始溯源链接**：
+{% for ref in card.references %}
+  - [{{ ref.source_name }} — {{ ref.title }}]({{ ref.url }})（`{{ ref.confidence_tier.display_label }}`）
+{% endfor %}
+{% endif %}
+
+{% endfor %}
+{% else %}
+今日无需要深度拆解的重点平台策略异动。
+{% endif %}
+
+---
+
+## 四、App 发版与增量变化摘要
+
+{{ report.app_updates_summary }}
+
+{% if substantive_apps %}
+| App 信源 | 平台 | 变更字段 | 旧态 → 新态 | 更新说明摘要 |
+| :--- | :--- | :--- | :--- | :--- |
+{% for d in substantive_apps %}
+| {{ d.source_name }} | {{ d.platform.value }} | `{{ d.changed_fields | join(', ') }}` | {% if d.previous %}{{ d.previous.track_name }} v{{ d.previous.version }}{% else %}首次记录{% endif %} → **{{ d.current.track_name }} v{{ d.current.version }}** | {{ d.current.release_notes[:120] | replace('\n', ' ') }} |
+{% endfor %}
+{% endif %}
+
+{% if report.inventory_insights %}
+---
+
+## 五、结合家底与关注框架的延伸提示
+
+{% for insight in report.inventory_insights %}
+- {{ insight }}
+{% endfor %}
+{% endif %}
+
+---
+
+> **信源健康度披露**：{{ report.source_health_summary }}

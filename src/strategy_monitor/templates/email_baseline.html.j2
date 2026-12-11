@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f6f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:#1f2937;line-height:1.6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:20px 10px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;background-color:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb;">
+          <tr>
+            <td style="background-color:#065f46;color:#ffffff;padding:20px 24px;">
+              <div style="font-size:12px;color:#a7f3d0;">Platform Strategy Monitor Agent · {{ report_date }}</div>
+              <h1 style="margin:6px 0 0 0;font-size:20px;">首次运行基线已建立</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 24px;font-size:14px;">
+              <p style="margin:0 0 12px 0;">
+                系统已完成首次全量信源采集并建立 SQLite 历史指纹基线（未对存量旧闻进行 P0/P1 轰炸）。从<strong>下一次定时或手动运行</strong>起，将自动切入常规增量监测并发送平台策略简报。
+              </p>
+              <table width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-size:13px;border:1px solid #e5e7eb;margin-bottom:14px;">
+                <tr style="background-color:#f8fafc;">
+                  <td style="border-bottom:1px solid #e5e7eb;font-weight:600;width:42%;">运行编号 (Run ID)</td>
+                  <td style="border-bottom:1px solid #e5e7eb;"><code>{{ run_id }}</code></td>
+                </tr>
+                <tr>
+                  <td style="border-bottom:1px solid #e5e7eb;font-weight:600;">信源健康度</td>
+                  <td style="border-bottom:1px solid #e5e7eb;">{{ source_health_summary }}</td>
+                </tr>
+                <tr style="background-color:#f8fafc;">
+                  <td style="border-bottom:1px solid #e5e7eb;font-weight:600;">写入文章指纹基线数</td>
+                  <td style="border-bottom:1px solid #e5e7eb;"><strong>{{ article_count }}</strong> 条（本地预筛过滤 {{ filtered_out_count }} 条噪音）</td>
+                </tr>
+                <tr>
+                  <td style="font-weight:600;">写入 L3 App 基线快照数</td>
+                  <td><strong>{{ app_count }}</strong> 个核心 App</td>
+                </tr>
+              </table>
+
+              {% if app_diffs %}
+              <h3 style="margin:0 0 8px 0;font-size:14px;color:#0f172a;">L3 App 初始版本基线明细</h3>
+              <table width="100%" cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-size:12px;border:1px solid #e5e7eb;">
+                <tr style="background-color:#f8fafc;text-align:left;">
+                  <th style="border-bottom:1px solid #e5e7eb;">平台</th>
+                  <th style="border-bottom:1px solid #e5e7eb;">商店标题 (trackName)</th>
+                  <th style="border-bottom:1px solid #e5e7eb;">当前版本</th>
+                </tr>
+                {% for d in app_diffs %}
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                  <td style="font-weight:600;">{{ d.platform.value }}</td>
+                  <td>{{ d.current.track_name }}</td>
+                  <td><code>v{{ d.current.version }}</code></td>
+                </tr>
+                {% endfor %}
+              </table>
+              {% endif %}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
