@@ -467,8 +467,8 @@ class EnvSecretsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     llm_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    llm_model: str = "qwen-plus"
-    llm_light_model: str = "qwen-turbo"
+    llm_model: str = "qwen3.8-flash"
+    llm_light_model: str = "qwen3.8-flash"
     llm_api_key: SecretStr | None = None
 
     smtp_host: str = "smtp.163.com"
@@ -545,9 +545,9 @@ class EnvSecretsConfig(BaseModel):
         return cls(
             llm_base_url=_clean_optional_env_str(env_map.get("LLM_BASE_URL"))
             or "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            llm_model=_clean_optional_env_str(env_map.get("LLM_MODEL")) or "qwen-plus",
+            llm_model=_clean_optional_env_str(env_map.get("LLM_MODEL")) or "qwen3.8-flash",
             llm_light_model=_clean_optional_env_str(env_map.get("LLM_LIGHT_MODEL"))
-            or "qwen-turbo",
+            or "qwen3.8-flash",
             llm_api_key=SecretStr(raw_llm_key) if raw_llm_key else None,
             smtp_host=_clean_optional_env_str(env_map.get("SMTP_HOST")) or "smtp.163.com",
             smtp_port=smtp_port,

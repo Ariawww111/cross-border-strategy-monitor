@@ -1,4 +1,4 @@
-"""OpenAI-compatible platform strategy analyzer (Qwen-Plus / Qwen-Turbo) & hard rule guards."""
+"""OpenAI-compatible platform strategy analyzer (default qwen3.8-flash) & hard rule guards."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ from strategy_monitor.models import (
 logger = logging.getLogger(__name__)
 
 _CODE_FENCE_JSON_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL | re.IGNORECASE)
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _TOKEN_OVERLAP_RE = re.compile(r"[a-zA-Z0-9]{2,}|[\u4e00-\u9fff]{2,}")
 
 
@@ -72,6 +73,7 @@ class OpenAICompatibleChatClient:
         timeout_seconds: float = 90.0,
         max_retries: int = 2,
     ) -> None:
+        self._base_url = base_url
         self._client = AsyncOpenAI(
             api_key=api_key,
             base_url=base_url,
@@ -92,6 +94,10 @@ class OpenAICompatibleChatClient:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ]
+        extra_kwargs: dict[str, Any] = {}
+        if "dashscope" in self._base_url.lower() and "qwen3" in model.lower():
+            extra_kwargs["extra_body"] = {"enable_thinking": False}
+
         try:
             resp = await self._client.chat.completions.create(
                 model=model,
@@ -99,9 +105,10 @@ class OpenAICompatibleChatClient:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 response_format={"type": "json_object"},
+                **extra_kwargs,
             )
         except BadRequestError:
-            # Fallback for compatible endpoints that do not support response_format
+            # Fallback if endpoint rejects response_format or extra_body parameters
             resp = await self._client.chat.completions.create(
                 model=model,
                 messages=messages,  # type: ignore[arg-type]
@@ -116,8 +123,8 @@ class OpenAICompatibleChatClient:
 
 
 def extract_json_object(raw_text: str) -> dict[str, Any]:
-    """Parse JSON object from LLM text, tolerating Markdown ```json fences."""
-    cleaned = raw_text.strip()
+    """Parse JSON object from LLM text, tolerating <think> blocks and Markdown ```json fences."""
+    cleaned = _THINK_TAG_RE.sub("", raw_text).strip()
     fence_match = _CODE_FENCE_JSON_RE.search(cleaned)
     if fence_match:
         cleaned = fence_match.group(1).strip()
@@ -855,7 +862,7 @@ class StrategyAnalyzer:
         articles: list[RawItem],
         client: LLMChatClient,
     ) -> list[RawItem]:
-        """Pre-filter oversized backlogs (>45 items) using ``llm_light_model`` (qwen-turbo)."""
+        """Pre-filter oversized backlogs (>45 items) using ``llm_light_model`` (default qwen3.8-flash)."""
         llm_cfg = self._cfg.settings.llm
         threshold = llm_cfg.batch_triage_threshold
         if len(articles) <= threshold:

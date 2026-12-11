@@ -26,6 +26,7 @@ from strategy_monitor.context import (
 from strategy_monitor.core.analyzer import (
     AnalyzerValidationError,
     StrategyAnalyzer,
+    extract_json_object,
 )
 from strategy_monitor.models import (
     AppChangeKind,
@@ -563,7 +564,7 @@ def test_large_batch_triggers_light_model_triage_and_truncates_summaries(
     bundle = DiffBundle(run_mode=RunMode.INCREMENTAL, new_articles=articles)
 
     def _router(call: dict[str, Any]) -> dict[str, Any]:
-        if call["model"] == "qwen-turbo":
+        if "selected_ids" in call["system_prompt"]:
             return {"selected_ids": ["A001", "A002"]}
         return {
             "tldr": ["节后补跑汇总：Temu 与 SHEIN 升级仓配时效。"],
@@ -590,8 +591,7 @@ def test_large_batch_triggers_light_model_triage_and_truncates_summaries(
     )
 
     models_called = [c["model"] for c in fake_llm.calls]
-    assert models_called.count("qwen-turbo") == 2  # 50 items split into 40 + 10
-    assert models_called[-1] == "qwen-plus"
+    assert models_called == ["qwen3.8-flash", "qwen3.8-flash", "qwen3.8-flash"]
 
     # Verify summary truncation gate (500 chars truncated to <= 220 chars in main prompt)
     main_user_prompt = fake_llm.calls[-1]["user_prompt"]
@@ -667,3 +667,9 @@ def test_analyzer_requires_real_api_key_when_no_mock_client_injected(
         asyncio.run(
             analyzer.analyze(bundle, report_date="2026-12-11", run_id="run_no_key")
         )
+
+
+def test_extract_json_object_strips_qwen3_think_blocks() -> None:
+    raw = '<think>Let me analyze {"temp": 1} first.</think>\n```json\n{"tldr": ["ok"]}\n```'
+    parsed = extract_json_object(raw)
+    assert parsed == {"tldr": ["ok"]}

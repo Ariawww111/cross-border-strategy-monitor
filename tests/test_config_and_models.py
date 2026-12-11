@@ -144,7 +144,8 @@ def test_env_example_template_is_valid_and_desensitized() -> None:
 
     env_cfg = EnvSecretsConfig.from_mapping(values)
     assert env_cfg.llm_base_url == "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    assert env_cfg.llm_model == "qwen-plus"
+    assert env_cfg.llm_model == "qwen3.8-flash"
+    assert env_cfg.llm_light_model == "qwen3.8-flash"
     assert env_cfg.smtp_host == "smtp.163.com"
     assert env_cfg.smtp_port == 465
     # Placeholders must NOT be treated as active production credentials
@@ -161,7 +162,7 @@ def test_env_secrets_parsing_masking_and_requirements() -> None:
     env_cfg = EnvSecretsConfig.from_mapping(
         {
             "LLM_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "LLM_MODEL": "qwen-plus",
+            "LLM_MODEL": "qwen3.8-flash",
             "LLM_API_KEY": "sk-real-test-token-123456",
             "SMTP_HOST": "smtp.163.com",
             "SMTP_PORT": "465",
