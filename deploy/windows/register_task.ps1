@@ -2,19 +2,19 @@
 .SYNOPSIS
     Register or unregister the daily Windows Scheduled Task for Platform Strategy Monitor Agent.
 .DESCRIPTION
-    Configures a daily Windows Task Scheduler job (default 08:30) with:
+    Configures a daily Windows Task Scheduler job (default 00:00) with:
       - WakeToRun = $true (wake computer from sleep to run)
       - StartWhenAvailable = $true (run ASAP after missed scheduled start)
       - AllowStartIfOnBatteries & DontStopIfGoingOnBatteries = $true
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -RunTime "08:30"
+    powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -RunTime "00:00"
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -Unregister
 #>
 [CmdletBinding()]
 param(
     [string]$TaskName = "CrossBorderStrategyMonitorDaily",
-    [string]$RunTime = "08:30",
+    [string]$RunTime = "00:00",
     [switch]$Unregister
 )
 

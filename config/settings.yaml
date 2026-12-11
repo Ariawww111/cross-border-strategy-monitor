@@ -44,5 +44,5 @@ notification:
     alert: "[运行异常告警]"
 
 schedule:
-  default_daily_time: "08:30"
+  default_daily_time: "00:00"
   timezone: "Asia/Shanghai"

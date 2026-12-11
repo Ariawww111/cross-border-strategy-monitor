@@ -161,7 +161,7 @@ class NotificationConfig(BaseModel):
 class ScheduleConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    default_daily_time: str = "08:30"
+    default_daily_time: str = "00:00"
     timezone: str = "Asia/Shanghai"
 
     @field_validator("default_daily_time")

@@ -629,4 +629,4 @@ def test_cli_subcommands_and_windows_deploy_scripts(
     assert "strategy_monitor" in run_text
     assert "-WakeToRun" in reg_text
     assert "-StartWhenAvailable" in reg_text
-    assert "08:30" in reg_text
+    assert "00:00" in reg_text
