@@ -79,6 +79,10 @@ def test_load_real_app_config_without_reading_dotenv() -> None:
     assert by_id["l1_baijing_rss"].pre_filter_mode == PreFilterMode.NONE
     assert by_id["l1_egainnews_rss"].pre_filter_mode == PreFilterMode.NONE
     assert by_id["l1_letschuhai_html"].pre_filter_mode == PreFilterMode.PLATFORM_STRICT
+    assert (
+        by_id["l2_tiktok_newsroom_rss_proxy"].pre_filter_mode
+        == PreFilterMode.ENTERTAINMENT_BLACKLIST
+    )
     for general_id in ("l1_huxiu_rss", "l1_tmtpost_rss", "l1_leiphone_rss", "l1p_techinasia_rss"):
         assert by_id[general_id].pre_filter_mode == PreFilterMode.PLATFORM_OR_CROSSBORDER
 

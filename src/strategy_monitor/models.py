@@ -62,6 +62,7 @@ class PreFilterMode(str, Enum):
     NONE = "none"
     PLATFORM_OR_CROSSBORDER = "platform_or_crossborder"
     PLATFORM_STRICT = "platform_strict"
+    ENTERTAINMENT_BLACKLIST = "entertainment_blacklist"
     NOT_APPLICABLE = "not_applicable"
 
 

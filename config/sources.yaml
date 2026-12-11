@@ -167,8 +167,8 @@ sources:
     url: "https://news.google.com/rss/search?q=site:newsroom.tiktok.com+(%22TikTok+Shop%22+OR+seller+OR+commerce+OR+shopping)&hl=en-US&gl=US&ceid=US:en"
     native_cn_direct: false
     enabled: true
-    pre_filter_mode: "none"
-    notes: "通过 site:newsroom.tiktok.com 定向提取官方一手商城与卖家公告 RSS"
+    pre_filter_mode: "entertainment_blacklist"
+    notes: "通过 site:newsroom.tiktok.com 定向提取官方公告，使用娱乐黑名单仅拦截纯音乐/明星/综艺稿，其余交由分析环节判断"
 
   # ==================== L3 结构化验证层（7 个默认启用，原生国内直连） ====================
   - id: "l3_itunes_tiktok_shop_seller_us"

@@ -196,7 +196,12 @@ async def _collect_single_source(
             0,
         )
 
-    kept_items, filtered_out = prefilter.filter_items(raw_items, source.pre_filter_mode)
+    kept_items, filtered_out = prefilter.filter_items(
+        raw_items,
+        source.pre_filter_mode,
+        source_id=source.id,
+        source_name=source.name,
+    )
     health = SourceHealthRecord(
         source_id=source.id,
         source_name=source.name,
@@ -274,6 +279,8 @@ async def collect_all_sources(
         timeout_seconds=net.request_timeout_seconds,
         proxy_url=app_config.effective_proxy_url,
         use_proxy_for_overseas=net.use_proxy_for_overseas,
+        transient_connect_retries=net.transient_connect_retries,
+        transient_retry_delay_seconds=net.transient_retry_delay_seconds,
     ) as managed_client:
         return await _run_with_client(managed_client)
 

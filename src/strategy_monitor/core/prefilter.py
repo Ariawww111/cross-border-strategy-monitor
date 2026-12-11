@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 import re
 
 from strategy_monitor.config import TaxonomyConfig
 from strategy_monitor.models import PlatformName, PreFilterMode, RawItem
+
+logger = logging.getLogger(__name__)
 
 
 def _compile_term_pattern(term: str) -> re.Pattern[str]:
@@ -83,6 +86,9 @@ class LocalPreFilter:
         self._non_ecom_exclusion_patterns = [
             (term, _compile_term_pattern(term)) for term in rules.non_ecommerce_chuhai_exclusions
         ]
+        self._entertainment_blacklist_patterns = [
+            (term, _compile_term_pattern(term)) for term in rules.entertainment_blacklist_terms
+        ]
 
     def _clean_text(self, title: str, summary: str) -> str:
         text = f"{title} {summary}".strip()
@@ -137,6 +143,30 @@ class LocalPreFilter:
                 reason="mode_none_pass",
                 matched_platforms=tuple(platforms),
                 matched_terms=tuple(platform_terms),
+            )
+
+        if mode == PreFilterMode.ENTERTAINMENT_BLACKLIST:
+            # Never false-kill items that carry explicit target platform or e-commerce signals
+            direct_hits = self._find_matches(cleaned, self._direct_pass_patterns)
+            strategy_hits = self._find_matches(cleaned, self._strategy_patterns)
+            if platforms or platform_terms or direct_hits or strategy_hits:
+                return PreFilterDecision(
+                    kept=True,
+                    reason="blacklist_mode_kept_commerce_signal",
+                    matched_platforms=tuple(platforms),
+                    matched_terms=tuple(platform_terms or direct_hits or strategy_hits),
+                )
+            ent_hits = self._find_matches(cleaned, self._entertainment_blacklist_patterns)
+            if ent_hits:
+                return PreFilterDecision(
+                    kept=False,
+                    reason="rejected_entertainment_blacklist",
+                    matched_terms=tuple(ent_hits),
+                )
+            return PreFilterDecision(
+                kept=True,
+                reason="blacklist_mode_pass",
+                matched_platforms=tuple(platforms),
             )
 
         # 1. Explicit 5-platform hit (or ambiguous brand with confirmed cross-border context)
@@ -209,11 +239,17 @@ class LocalPreFilter:
         )
 
     def filter_items(
-        self, items: list[RawItem], mode: PreFilterMode
+        self,
+        items: list[RawItem],
+        mode: PreFilterMode,
+        *,
+        source_id: str = "",
+        source_name: str = "",
     ) -> tuple[list[RawItem], int]:
         """Filter items according to ``mode`` and populate ``matched_platforms`` on kept items.
 
-        Returns ``(kept_items, filtered_out_count)``.
+        Items dropped by ``entertainment_blacklist`` are logged at INFO level for false-positive
+        spot checks. Returns ``(kept_items, filtered_out_count)``.
         """
         kept: list[RawItem] = []
         filtered_out = 0
@@ -226,4 +262,16 @@ class LocalPreFilter:
                 kept.append(enriched)
             else:
                 filtered_out += 1
+                if mode == PreFilterMode.ENTERTAINMENT_BLACKLIST:
+                    src_id = source_id or item.source_id
+                    src_name = source_name or item.source_name
+                    logger.info(
+                        "[PREFILTER-BLACKLIST] Intercepted entertainment item | "
+                        "source=%s (%s) | matched=%s | title=%s | url=%s",
+                        src_id,
+                        src_name,
+                        ",".join(decision.matched_terms),
+                        item.title,
+                        item.url,
+                    )
         return (kept, filtered_out)

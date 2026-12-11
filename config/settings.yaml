@@ -12,6 +12,9 @@ network:
   # 休眠唤醒阶梯退避重试间隔（秒，总计约 44 秒）
   network_retry_delays_seconds: [2, 4, 8, 10, 10, 10]
   probe_timeout_seconds: 5.0
+  # 单次请求遇到瞬时 TCP/TLS 建连错误（ConnectError）的短间隔重试参数
+  transient_connect_retries: 1
+  transient_retry_delay_seconds: 0.6
 
 llm:
   temperature: 0.2

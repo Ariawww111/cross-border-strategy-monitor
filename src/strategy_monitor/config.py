@@ -87,6 +87,8 @@ class NetworkConfig(BaseModel):
     probe_endpoints: list[str] = Field(min_length=1)
     network_retry_delays_seconds: list[float] = Field(min_length=1)
     probe_timeout_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
+    transient_connect_retries: int = Field(default=1, ge=0, le=5)
+    transient_retry_delay_seconds: float = Field(default=0.6, ge=0.0, le=10.0)
 
     @field_validator("proxy_url")
     @classmethod
@@ -239,6 +241,7 @@ class PreFilterRulesConfig(BaseModel):
     general_media_extra_terms: list[str] = Field(default_factory=list)
     domestic_ecommerce_exclusions: list[str] = Field(default_factory=list)
     non_ecommerce_chuhai_exclusions: list[str] = Field(default_factory=list)
+    entertainment_blacklist_terms: list[str] = Field(default_factory=list)
     ignored_source_prefixes: list[str] = Field(default_factory=list)
     ambiguous_brand_rules: list[AmbiguousBrandRule] = Field(default_factory=list)
 

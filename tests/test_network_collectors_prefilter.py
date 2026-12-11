@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
 
 import httpx
@@ -278,7 +279,45 @@ def test_dual_channel_http_client_routing_and_proxy_fallback() -> None:
 
     asyncio.run(_run())
     assert len(direct_hits) == 2
-    assert len(proxy_hits) == 2
+    assert len(proxy_hits) == 3
+
+
+def test_dual_channel_http_client_retries_transient_connect_error_once() -> None:
+    attempts = 0
+    sleeps: list[float] = []
+
+    def flaky_direct_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if "flaky-once" in str(request.url) and attempts == 1:
+            raise httpx.ConnectError("transient iTunes TCP handshake jitter")
+        if "always-down" in str(request.url):
+            raise httpx.ConnectError("persistent connect failure")
+        return httpx.Response(200, text="recovered")
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    async def _run() -> None:
+        async with DualChannelHttpClient(
+            timeout_seconds=5.0,
+            transient_connect_retries=1,
+            transient_retry_delay_seconds=0.6,
+            sleep_fn=fake_sleep,
+            direct_transport=httpx.MockTransport(flaky_direct_handler),
+        ) as client:
+            resp = await client.fetch("https://itunes.local/flaky-once", native_cn_direct=True)
+            assert resp.status_code == 200
+            assert resp.text == "recovered"
+            assert attempts == 2
+            assert sleeps == [0.6]
+
+            # Persistent failure raises after exactly 1 retry (2 attempts for this URL)
+            with pytest.raises(httpx.ConnectError):
+                await client.fetch("https://itunes.local/always-down", native_cn_direct=True)
+
+    asyncio.run(_run())
+    assert sleeps == [0.6, 0.6]
 
 
 # ---------------------------------------------------------------------------
@@ -531,6 +570,69 @@ def test_prefilter_general_media_and_vertical_none_modes(
     assert dropped == 0
     assert kept[0].matched_platforms == []
     assert kept[1].matched_platforms == [PlatformName.TIKTOK_SHOP]
+
+
+def test_prefilter_entertainment_blacklist_mode_and_audit_logging(
+    real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pf = LocalPreFilter(real_app_config.taxonomy)
+
+    items = [
+        RawItem(
+            source_id="l2_tiktok_newsroom_rss_proxy",
+            source_name="TikTok 官方 Newsroom",
+            layer=SourceLayer.L2,
+            confidence_tier=ConfidenceTier.L1_OFFICIAL,
+            title="Don Toliver and TikTok celebrate the release of new album NITROUS with exclusive in-app fan experience - Newsroom | TikTok",
+            url="https://newsroom.tiktok.com/en-us/don-toliver-nitrous",
+        ),
+        RawItem(
+            source_id="l2_tiktok_newsroom_rss_proxy",
+            source_name="TikTok 官方 Newsroom",
+            layer=SourceLayer.L2,
+            confidence_tier=ConfidenceTier.L1_OFFICIAL,
+            title="某顶流明星空降综艺直播夜，新专辑演唱会首唱破百万观看",
+            url="https://newsroom.tiktok.com/zh/concert-show",
+        ),
+        RawItem(
+            source_id="l2_tiktok_newsroom_rss_proxy",
+            source_name="TikTok 官方 Newsroom",
+            layer=SourceLayer.L2,
+            confidence_tier=ConfidenceTier.L1_OFFICIAL,
+            title="How TikTok recommends videos #ForYou - Newsroom | TikTok",
+            url="https://newsroom.tiktok.com/en-us/how-tiktok-recommends",
+        ),
+        RawItem(
+            source_id="l2_tiktok_newsroom_rss_proxy",
+            source_name="TikTok 官方 Newsroom",
+            layer=SourceLayer.L2,
+            confidence_tier=ConfidenceTier.L1_OFFICIAL,
+            title="TikTok Shop partners with celebrity artists to launch official album merch store for sellers",
+            url="https://newsroom.tiktok.com/en-us/tiktok-shop-merch",
+        ),
+    ]
+
+    with caplog.at_level(logging.INFO, logger="strategy_monitor.core.prefilter"):
+        kept, dropped = pf.filter_items(
+            items,
+            PreFilterMode.ENTERTAINMENT_BLACKLIST,
+            source_id="l2_tiktok_newsroom_rss_proxy",
+            source_name="TikTok 官方 Newsroom",
+        )
+
+    # 2 pure entertainment items dropped; general ForYou post + TikTok Shop merch post kept!
+    assert dropped == 2
+    assert len(kept) == 2
+    kept_urls = {k.url for k in kept}
+    assert "https://newsroom.tiktok.com/en-us/how-tiktok-recommends" in kept_urls
+    assert "https://newsroom.tiktok.com/en-us/tiktok-shop-merch" in kept_urls
+
+    # Verify audit logs record every dropped title, URL, and matched blacklist keyword
+    audit_logs = [rec.getMessage() for rec in caplog.records if "[PREFILTER-BLACKLIST]" in rec.getMessage()]
+    assert len(audit_logs) == 2
+    assert any("Don Toliver" in msg and "new album" in msg for msg in audit_logs)
+    assert any("演唱会" in msg and "concert-show" in msg for msg in audit_logs)
 
 
 # ---------------------------------------------------------------------------

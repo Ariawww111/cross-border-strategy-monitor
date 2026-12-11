@@ -138,6 +138,9 @@ class DualChannelHttpClient:
         timeout_seconds: float = 15.0,
         proxy_url: str | None = None,
         use_proxy_for_overseas: bool = True,
+        transient_connect_retries: int = 1,
+        transient_retry_delay_seconds: float = 0.6,
+        sleep_fn: Callable[[float], Awaitable[None]] = asyncio.sleep,
         direct_transport: httpx.AsyncBaseTransport | None = None,
         proxy_transport: httpx.AsyncBaseTransport | None = None,
         headers: dict[str, str] | None = None,
@@ -145,6 +148,9 @@ class DualChannelHttpClient:
         self._timeout = httpx.Timeout(timeout_seconds)
         self._proxy_url = proxy_url
         self._use_proxy_for_overseas = use_proxy_for_overseas
+        self._transient_connect_retries = max(0, transient_connect_retries)
+        self._transient_retry_delay_seconds = max(0.0, transient_retry_delay_seconds)
+        self._sleep_fn = sleep_fn
         self._direct_transport = direct_transport
         self._proxy_transport = proxy_transport
         self._headers = dict(headers or DEFAULT_HEADERS)
@@ -197,21 +203,38 @@ class DualChannelHttpClient:
             used_proxy=used_proxy,
         )
 
+    async def _send_with_retry(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        *,
+        used_proxy: bool,
+    ) -> HttpResponseData:
+        attempt = 0
+        while True:
+            try:
+                return await self._send(client, url, used_proxy=used_proxy)
+            except httpx.ConnectError:
+                if attempt >= self._transient_connect_retries:
+                    raise
+                attempt += 1
+                await self._sleep_fn(self._transient_retry_delay_seconds)
+
     async def fetch(
         self,
         url: str,
         *,
         native_cn_direct: bool,
     ) -> HttpResponseData:
-        """Fetch URL via direct or proxy channel with safe fallback."""
+        """Fetch URL via direct or proxy channel with transient ConnectError retry & fallback."""
         if self._direct_client is None:
             raise RuntimeError("DualChannelHttpClient must be used inside an 'async with' block.")
 
         if native_cn_direct or self._proxy_client is None:
-            return await self._send(self._direct_client, url, used_proxy=False)
+            return await self._send_with_retry(self._direct_client, url, used_proxy=False)
 
         try:
-            return await self._send(self._proxy_client, url, used_proxy=True)
+            return await self._send_with_retry(self._proxy_client, url, used_proxy=True)
         except httpx.HTTPError:
             # Proxy may be unavailable after sleep wake-up while direct/TUN is reachable.
-            return await self._send(self._direct_client, url, used_proxy=False)
+            return await self._send_with_retry(self._direct_client, url, used_proxy=False)
