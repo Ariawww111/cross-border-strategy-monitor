@@ -1,0 +1,290 @@
+# 监测体系分类词典与预筛/分级规则（5 大平台 × 8 大策略维度）
+
+platforms:
+  - id: "tiktok_shop"
+    name: "TikTok Shop"
+    aliases:
+      - "TikTok Shop"
+      - "TikTok小店"
+      - "TK小店"
+      - "TikTok电商"
+      - "TikTok商城"
+      - "TikTok Shop Seller"
+
+  - id: "lazada"
+    name: "Lazada"
+    aliases:
+      - "Lazada"
+      - "来赞达"
+      - "LazMall"
+      - "LazFlash"
+
+  - id: "temu"
+    name: "Temu"
+    aliases:
+      - "Temu"
+      - "多多跨境"
+      - "拼多多跨境"
+      - "拼多多海外"
+
+  - id: "shein"
+    name: "SHEIN"
+    aliases:
+      - "SHEIN"
+      - "Shein"
+      - "希音"
+
+  - id: "shopee"
+    name: "Shopee"
+    aliases:
+      - "Shopee"
+      - "虾皮"
+      - "Shopee Mall"
+
+dimensions:
+  - id: "subsidy_pricing"
+    name: "补贴与价格政策"
+    description: "平台价格力补贴、免运门槛、核价机制、百亿补贴或全网比价策略"
+    keywords:
+      - "补贴"
+      - "免运"
+      - "包邮"
+      - "核价"
+      - "低价"
+      - "价格战"
+      - "降价"
+      - "subsidy"
+      - "free shipping"
+      - "pricing"
+      - "price drop"
+
+  - id: "merchant_commission"
+    name: "商家佣金与扶持政策"
+    description: "平台抽佣率/Take Rate 调整、保证金、新商激励、罚款与申诉政策"
+    keywords:
+      - "佣金"
+      - "抽佣"
+      - "费率"
+      - "扣点"
+      - "保证金"
+      - "商家扶持"
+      - "新商激励"
+      - "罚款"
+      - "take rate"
+      - "commission"
+      - "referral fee"
+      - "seller fee"
+
+  - id: "traffic_creator"
+    name: "流量与达人佣金规则"
+    description: "内容/搜索流量分配、联盟达人抽佣机制、直播带货激励与广告投流规则"
+    keywords:
+      - "达人"
+      - "联盟"
+      - "短视频"
+      - "直播带货"
+      - "流量扶持"
+      - "投流"
+      - "广告"
+      - "affiliate"
+      - "creator"
+      - "influencer"
+      - "livestream"
+
+  - id: "managed_model"
+    name: "托管模式"
+    description: "全托管、半托管、POP 第三方卖家模式、本土店与平台自营边界调整"
+    keywords:
+      - "全托管"
+      - "半托管"
+      - "托管模式"
+      - "本土店"
+      - "POP模式"
+      - "fully managed"
+      - "semi-managed"
+      - "managed model"
+      - "local seller"
+
+  - id: "category_expansion"
+    name: "类目扩张"
+    description: "平台开放新类目、品牌化招商、大件/高客单/高复购垂类拓展"
+    keywords:
+      - "类目"
+      - "招商"
+      - "品牌化"
+      - "大件"
+      - "全品类"
+      - "品类扩张"
+      - "category"
+      - "assortment"
+      - "brand onboarding"
+
+  - id: "logistics_fulfillment"
+    name: "物流时效"
+    description: "海外仓、官方仓配、履约时效 SLA、头程/尾程运费与退货履约政策"
+    keywords:
+      - "物流"
+      - "海外仓"
+      - "履约"
+      - "时效"
+      - "仓配"
+      - "尾程"
+      - "清关"
+      - "FBT"
+      - "logistics"
+      - "fulfillment"
+      - "warehouse"
+      - "delivery"
+
+  - id: "promotion_campaign"
+    name: "大促玩法"
+    description: "黑五网一、双11/双12、斋月/返校季等节点大促机制、报名门槛与券补贴"
+    keywords:
+      - "大促"
+      - "黑五"
+      - "网一"
+      - "双11"
+      - "双12"
+      - "11.11"
+      - "12.12"
+      - "周年庆"
+      - "Black Friday"
+      - "Cyber Monday"
+      - "Birthday Sale"
+      - "mega sale"
+
+  - id: "us_sea_compliance"
+    name: "美国与东南亚合规"
+    description: "美国小额豁免 T86、关税、数据与禁令法案、印尼/越南/马来西亚/泰国等东南亚监管与税务合规"
+    keywords:
+      - "合规"
+      - "关税"
+      - "小额豁免"
+      - "T86"
+      - "清关新政"
+      - "禁令"
+      - "税务"
+      - "监管"
+      - "反垄断"
+      - "de minimis"
+      - "tariff"
+      - "compliance"
+      - "regulation"
+      - "customs"
+      - "ban"
+
+prefilter_rules:
+  # 强跨境电商策略锚定短语（单条命中即明确属于跨境电商平台策略）
+  direct_pass_crossborder_terms:
+    - "跨境电商"
+    - "全托管"
+    - "半托管"
+    - "小额豁免"
+    - "T86"
+    - "de minimis"
+    - "cross-border e-commerce"
+    - "cross-border ecommerce"
+
+  # 跨境语境限定词（需搭配 ecommerce_strategy_terms 共同命中）
+  crossborder_anchors:
+    - "跨境"
+    - "出海"
+    - "海外仓"
+    - "东南亚电商"
+    - "美区电商"
+    - "欧美电商"
+    - "拉美电商"
+    - "cross-border"
+    - "overseas"
+    - "southeast asia"
+
+  # 电商与平台策略词（需搭配 crossborder_anchors 共同命中）
+  ecommerce_strategy_terms:
+    - "电商"
+    - "卖家"
+    - "商家"
+    - "佣金"
+    - "抽佣"
+    - "补贴"
+    - "履约"
+    - "关税"
+    - "清关"
+    - "大促"
+    - "托管"
+    - "marketplace"
+    - "e-commerce"
+    - "ecommerce"
+    - "seller"
+    - "commission"
+    - "fulfillment"
+    - "tariff"
+
+  # 综合商业科技媒体（虎嗅/钛媒体/雷峰网/Tech in Asia）额外放行专题词
+  general_media_extra_terms:
+    - "出海四小龙"
+    - "Amazon Haul"
+    - "亚马逊低价商城"
+    - "东南亚电商"
+    - "跨境卖货"
+
+  # 仅涉及国内电商的拦截词（未命中五大跨境平台及跨境锚定时丢弃）
+  domestic_ecommerce_exclusions:
+    - "微信小店"
+    - "淘宝"
+    - "天猫"
+    - "京东"
+    - "抖店"
+    - "抖音国内"
+    - "快手电商"
+    - "小红书电商"
+    - "多多买菜"
+    - "美团闪购"
+    - "饿了么"
+
+  # 非电商出海噪音拦截词（36氪出海等泛出海源使用）
+  non_ecommerce_chuhai_exclusions:
+    - "车企出海"
+    - "新能源车"
+    - "汽车出海"
+    - "光伏"
+    - "储能"
+    - "短剧出海"
+    - "微短剧"
+    - "游戏出海"
+    - "硬件出海"
+    - "机器人出海"
+
+  # 易与国内业务混淆的歧义品牌词：仅在同时命中跨境语境词时才视为有效信号
+  ambiguous_brand_rules:
+    - term: "拼多多"
+      required_context_terms:
+        - "跨境"
+        - "Temu"
+        - "海外"
+        - "出海"
+        - "全托管"
+        - "半托管"
+        - "美区"
+        - "关税"
+        - "小额豁免"
+    - term: "抖音"
+      required_context_terms:
+        - "TikTok"
+        - "出海"
+        - "海外"
+        - "跨境"
+
+# L3 App Store 纯修 Bug / 通用套话正则（命中且无其他实质功能条目的版本变更自动折叠）
+boilerplate_release_note_patterns:
+  - "^bug fixes[,\\.\\s]*(and|&)?[,\\.\\s]*(performance|stability|user experience)[a-z\\s,.!]*$"
+  - "we're frequently updating the app in order to give you the best experience"
+  - "we're committed to providing you with the best shopping experience"
+  - "we've fixed some issues and made performance improvements to provide you with a better experience"
+  - "^sharing your favou?rite tiktok content with friends is now a lot easier\\.?$"
+
+# 信源置信度与重要度分级硬规则（L3 传闻最高封顶 P1，禁止直接触发 P0）
+confidence_rules:
+  max_severity_by_confidence:
+    L1_官方实锤: "P0"
+    L2_权威媒体: "P0"
+    L3_自媒体传闻: "P1"

@@ -1,0 +1,268 @@
+# 经前置探针实测与人工确认的四层外部数据源清单
+# 默认启用 20 个信源（L1: 6 + L1+: 5 + L2: 2 + L3: 7），另含 3 个默认关闭的可插拔备选源
+
+sources:
+  # ==================== L1 保底主力层（6 个默认启用，原生国内直连） ====================
+  - id: "l1_baijing_rss"
+    name: "白鲸出海 RSS"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://www.baijing.cn/feed"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "出海与跨境垂直头部媒体，原生 RSS 2.0，垂直源全量保留"
+
+  - id: "l1_egainnews_rss"
+    name: "蓝海亿观网 RSS"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://www.egainnews.com/feed"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "跨境电商垂直媒体，高度聚焦平台政策、税务合规、物流与卖家生态，垂直源全量保留"
+
+  - id: "l1_huxiu_rss"
+    name: "虎嗅网 RSS"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://rss.huxiu.com/"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "综合商业战略与大厂出海深度报道，入库前执行本地平台与跨境关键词预筛"
+
+  - id: "l1_tmtpost_rss"
+    name: "钛媒体 RSS"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://www.tmtpost.com/feed"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "科技与全球化商业报道，入库前执行本地平台与跨境关键词预筛"
+
+  - id: "l1_leiphone_rss"
+    name: "雷峰网 RSS"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://www.leiphone.com/feed"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "大厂出海与跨境电商独家动态报道，入库前执行本地平台与跨境关键词预筛"
+
+  - id: "l1_letschuhai_html"
+    name: "36氪出海（静态列表页）"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "html_letschuhai"
+    url: "https://www.letschuhai.com/recent"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "platform_strict"
+    notes: "默认开启，按首次抓取入库时间建基线去重；强制执行严格平台/跨境词预筛以剔除国内电商与非电商出海内容"
+
+  - id: "l1_jiemian_rss"
+    name: "界面新闻 RSS"
+    layer: "L1"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://a.jiemian.com/index.php?m=article&a=rss"
+    native_cn_direct: true
+    enabled: false
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "主流财经媒体，默认关闭备选，若开启须经本地关键词预筛"
+
+  # ==================== L1+ 代理增强层（5 个默认启用，不可达自动降级） ====================
+  - id: "l1p_gnews_us_strategy"
+    name: "Google News RSS（北美/全球五平台策略定制源）"
+    layer: "L1+"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://news.google.com/rss/search?q=(%22TikTok+Shop%22+OR+Temu+OR+SHEIN+OR+Shopee+OR+Lazada)+(commission+OR+fee+OR+subsidy+OR+tariff+OR+compliance+OR+fulfillment+OR+policy)+when:7d&hl=en-US&gl=US&ceid=US:en"
+    native_cn_direct: false
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "查询语句已按五平台+策略词精确限定，无需二次拦截"
+
+  - id: "l1p_gnews_sg_sea"
+    name: "Google News RSS（东南亚电商策略定制源）"
+    layer: "L1+"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://news.google.com/rss/search?q=(%22TikTok+Shop%22+OR+Shopee+OR+Lazada+OR+Temu+OR+SHEIN)+(seller+OR+commission+OR+fee+OR+logistics+OR+policy)+when:7d&hl=en-SG&gl=SG&ceid=SG:en"
+    native_cn_direct: false
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "精准覆盖 Shopee / Lazada / TikTok Shop 东南亚主战场政策与佣金博弈"
+
+  - id: "l1p_gnews_zh_platforms"
+    name: "Google News RSS（五平台中文聚合增强源）"
+    layer: "L1+"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://news.google.com/rss/search?q=(%22TikTok+Shop%22+OR+Temu+OR+SHEIN+OR+Shopee+OR+Lazada)+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+    native_cn_direct: false
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "聚合华语财经与跨境媒体对五大平台的近 7 日报道"
+
+  - id: "l1p_techinasia_rss"
+    name: "Tech in Asia RSS"
+    layer: "L1+"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://www.techinasia.com/feed"
+    native_cn_direct: false
+    enabled: true
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "东南亚科技与电商权威英文媒体，配合本地关键词预筛过滤非电商泛创投快讯"
+
+  - id: "l1p_marketplace_pulse_atom"
+    name: "Marketplace Pulse Atom"
+    layer: "L1+"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://www.marketplacepulse.com/articles/recent.atom"
+    native_cn_direct: false
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "全球电商平台策略研究标杆，深度高、全量保留"
+
+  - id: "l1p_momentum_works_rss"
+    name: "Momentum Works (The Low Down) RSS"
+    layer: "L1+"
+    confidence_tier: "L2_权威媒体"
+    parser_type: "rss"
+    url: "https://thelowdown.momentum.asia/feed/"
+    native_cn_direct: false
+    enabled: false
+    pre_filter_mode: "platform_or_crossborder"
+    notes: "东南亚与中国出海电商战略咨询机构博客，默认关闭可插拔备选"
+
+  # ==================== L2 官方补充层（2 个默认启用，一手官方实锤 L1 置信度） ====================
+  - id: "l2_shein_newsroom"
+    name: "SHEIN Group 官方 Newsroom"
+    layer: "L2"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "html_shein_newsroom"
+    url: "https://www.sheingroup.com/newsroom/"
+    native_cn_direct: false
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "SHEIN 集团全球官方新闻室，免登录静态 SSR HTML，直标 L1 官方实锤"
+
+  - id: "l2_tiktok_newsroom_rss_proxy"
+    name: "TikTok 官方 Newsroom（Google News site: 定向源）"
+    layer: "L2"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "rss"
+    url: "https://news.google.com/rss/search?q=site:newsroom.tiktok.com+(%22TikTok+Shop%22+OR+seller+OR+commerce+OR+shopping)&hl=en-US&gl=US&ceid=US:en"
+    native_cn_direct: false
+    enabled: true
+    pre_filter_mode: "none"
+    notes: "通过 site:newsroom.tiktok.com 定向提取官方一手商城与卖家公告 RSS"
+
+  # ==================== L3 结构化验证层（7 个默认启用，原生国内直连） ====================
+  - id: "l3_itunes_tiktok_shop_seller_us"
+    name: "TikTok Shop Seller Center (iOS US)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=1591003012&country=us"
+    platform: "TikTok Shop"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "not_applicable"
+    notes: "TikTok Shop 官方商家端 App（美区），监测 trackName + version + 有效 releaseNotes"
+
+  - id: "l3_itunes_tiktok_us"
+    name: "TikTok 主端 - Videos, Shop & LIVE (iOS US)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=835599320&country=us"
+    platform: "TikTok Shop"
+    native_cn_direct: true
+    enabled: false
+    pre_filter_mode: "not_applicable"
+    notes: "TikTok 消费者主端（美区），默认关闭备选可插拔"
+
+  - id: "l3_itunes_lazada_sg"
+    name: "Lazada 消费者主端 (iOS SG)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=785385147&country=sg"
+    platform: "Lazada"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "not_applicable"
+    notes: "Lazada 新加坡主端，监测 trackName（免运/大促副标题）+ version + 有效 releaseNotes"
+
+  - id: "l3_itunes_lazada_seller_sg"
+    name: "Lazada Seller Center (iOS SG)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=1315605408&country=sg"
+    platform: "Lazada"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "not_applicable"
+    notes: "Lazada 官方商家端 App，监测商家工具迭代节奏"
+
+  - id: "l3_itunes_temu_us"
+    name: "Temu 消费者主端 (iOS US)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=1641486558&country=us"
+    platform: "Temu"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "not_applicable"
+    notes: "Temu 美区核心主端，监测 trackName + version + 有效 releaseNotes"
+
+  - id: "l3_itunes_shein_us"
+    name: "SHEIN 消费者主端 (iOS US)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=878577184&country=us"
+    platform: "SHEIN"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "not_applicable"
+    notes: "SHEIN 美区核心主端，监测 trackName + version + 有效 releaseNotes"
+
+  - id: "l3_itunes_shopee_sg"
+    name: "Shopee 消费者主端 (iOS SG)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=959840394&country=sg"
+    platform: "Shopee"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "not_applicable"
+    notes: "Shopee 新加坡主端，监测 trackName（大促档期）+ version + 有效 releaseNotes"
+
+  - id: "l3_itunes_shopee_seller_sg"
+    name: "Shopee Seller Center (iOS SG)"
+    layer: "L3"
+    confidence_tier: "L1_官方实锤"
+    parser_type: "itunes_json"
+    url: "https://itunes.apple.com/lookup?id=6749287561&country=sg"
+    platform: "Shopee"
+    native_cn_direct: true
+    enabled: true
+    pre_filter_mode: "not_applicable"
+    notes: "Shopee 官方商家中心 App，监测卖家工具与沟通/商品管理功能更新"

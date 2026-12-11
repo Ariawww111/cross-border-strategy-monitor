@@ -1,0 +1,52 @@
+# 可插拔本地家底地图配置（严守隐私红线：原文不出本地，迁云或关闭时自动切 NullContextProvider）
+
+enabled: true
+
+whitelist_roots:
+  - id: "personal_materials"
+    label: "个人资料"
+    path: "D:/antigravity/个人资料"
+    max_depth: 4
+
+  - id: "workspace_projects"
+    label: "Antigravity项目"
+    path: "D:/antigravity"
+    max_depth: 3
+
+  - id: "chatgpt_docs"
+    label: "ChatGPT沉淀资料"
+    path: "C:/Users/王琳涵/Documents/ChatGPT"
+    max_depth: 4
+
+# 业务排除词（命中路径或文件名直接跳过，不纳入白名单）
+exclude_keywords:
+  - "简历"
+  - "resume"
+  - "cv"
+  - "论文"
+  - "thesis"
+  - "作业"
+
+# 跳过扫描的目录名
+exclude_dir_names:
+  - ".git"
+  - ".venv"
+  - "venv"
+  - "node_modules"
+  - "__pycache__"
+  - "data"
+  - ".pytest_cache"
+  - ".mypy_cache"
+  - ".ruff_cache"
+  - "dist"
+  - "build"
+
+# 严格按格式分级的本地轻量提取上限（仅 .md/.txt 提取标题行，其余格式绝不打开文件读取内容）
+markdown_max_lines: 300
+markdown_max_headings: 8
+txt_max_lines: 50
+txt_max_headings: 8
+txt_max_line_chars: 60
+
+# 单次向大模型注入的最大相关家底元数据条数
+max_context_items_for_llm: 15

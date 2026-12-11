@@ -1,0 +1,45 @@
+# 全局运行参数配置（全配置驱动，零硬编码）
+
+network:
+  request_timeout_seconds: 15.0
+  max_concurrency: 6
+  proxy_url: "http://127.0.0.1:7897"
+  use_proxy_for_overseas: true
+  # 休眠唤醒后网络就绪探测的国内直连高可用端点
+  probe_endpoints:
+    - "https://itunes.apple.com/lookup?id=1641486558&country=us"
+    - "https://www.baijing.cn/feed"
+  # 休眠唤醒阶梯退避重试间隔（秒，总计约 44 秒）
+  network_retry_delays_seconds: [2, 4, 8, 10, 10, 10]
+  probe_timeout_seconds: 5.0
+
+llm:
+  temperature: 0.2
+  max_tokens: 4096
+  request_timeout_seconds: 90.0
+  max_retries: 2
+  # 单条资讯投喂给大模型的摘要截断上限（字符）
+  summary_max_chars: 220
+  # 单次增量超过该阈值时先用轻量模型初筛，控制 Token 成本
+  batch_triage_threshold: 45
+
+storage:
+  sqlite_path: "data/state.sqlite3"
+  archive_dir: "data/archives"
+  log_dir: "data/logs"
+  inventory_preview_path: "data/inventory_map_preview.json"
+
+notification:
+  email_enabled: true
+  send_baseline_email: true
+  send_alert_email_on_failure: true
+  subject_prefix_map:
+    P0: "[P0异动]"
+    P1: "[P1关注]"
+    常规: "[常规平稳]"
+    baseline: "[基线已建立]"
+    alert: "[运行异常告警]"
+
+schedule:
+  default_daily_time: "08:30"
+  timezone: "Asia/Shanghai"
