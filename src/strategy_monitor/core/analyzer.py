@@ -417,7 +417,178 @@ def _find_fallback_pool_entries(
     return [best_entry] if best_entry is not None else [pool.entries[0]]
 
 
-def apply_rule_guards(
+@dataclass(frozen=True)
+class CardValidationFailure:
+    """Details of a single key_events card that failed rule-guard validation."""
+
+    index: int
+    event_title: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class GuardedBriefResult:
+    """Result of applying rule guards, retaining any dropped/invalid card diagnostics."""
+
+    report: BriefReport
+    dropped_cards: tuple[CardValidationFailure, ...] = ()
+
+
+def _guard_single_event_card(
+    idx: int,
+    item: Any,
+    *,
+    pool: SignalPool,
+    normalizer: TaxonomyNormalizer,
+    max_sev_map: dict[ConfidenceTier, SeverityLevel],
+) -> StrategyEventCard:
+    """Validate and rule-guard a single ``key_events`` item into a ``StrategyEventCard``."""
+    if not isinstance(item, dict):
+        raise AnalyzerValidationError(f"key_events[{idx}] must be an object.")
+
+    event_title = str(item.get("event_title") or "").strip()
+    if not event_title:
+        raise AnalyzerValidationError(f"key_events[{idx}] missing non-empty event_title.")
+
+    raw_plats = item.get("platforms") or []
+    platforms: list[PlatformName] = []
+    for rp in raw_plats if isinstance(raw_plats, list) else [raw_plats]:
+        parsed_p = normalizer.parse_platform(rp)
+        if parsed_p is not None and parsed_p not in platforms:
+            platforms.append(parsed_p)
+
+    raw_dims = item.get("dimensions") or []
+    dimensions: list[StrategyDimension] = []
+    for rd in raw_dims if isinstance(raw_dims, list) else [raw_dims]:
+        parsed_d = normalizer.parse_dimension(rd)
+        if parsed_d is not None and parsed_d not in dimensions:
+            dimensions.append(parsed_d)
+    if not dimensions:
+        raise AnalyzerValidationError(
+            f"key_events[{idx}] ({event_title!r}) did not map to any valid StrategyDimension."
+        )
+
+    # Resolve authentic input references (by ref_id and URL) & strip hallucinations
+    matched_entries: list[SignalPoolEntry] = []
+    seen_canon: set[str] = set()
+
+    def _register_entry(entry: SignalPoolEntry) -> None:
+        key = entry.canonical_url or entry.url
+        if key not in seen_canon:
+            seen_canon.add(key)
+            matched_entries.append(entry)
+
+    raw_source_ids = item.get("source_ids") or []
+    if isinstance(raw_source_ids, list):
+        for sid in raw_source_ids:
+            sid_key = str(sid or "").strip().upper()
+            if sid_key in pool.by_ref_id:
+                _register_entry(pool.by_ref_id[sid_key])
+
+    raw_refs = item.get("references") or []
+    if isinstance(raw_refs, list):
+        for r_obj in raw_refs:
+            cand_url = (
+                str(r_obj.get("url") or "").strip()
+                if isinstance(r_obj, dict)
+                else str(r_obj or "").strip()
+            )
+            if not cand_url:
+                continue
+            resolved = pool.resolve_url(cand_url)
+            if resolved is not None:
+                _register_entry(resolved)
+            else:
+                logger.warning(
+                    "[RULE-GUARD] Stripped hallucinated URL not in input pool: %s (event=%r)",
+                    cand_url,
+                    event_title,
+                )
+
+    raw_urls = item.get("urls") or []
+    if isinstance(raw_urls, list):
+        for cand_url in raw_urls:
+            url_str = str(cand_url or "").strip()
+            if not url_str:
+                continue
+            resolved = pool.resolve_url(url_str)
+            if resolved is not None:
+                _register_entry(resolved)
+            else:
+                logger.warning(
+                    "[RULE-GUARD] Stripped hallucinated URL not in input pool: %s (event=%r)",
+                    url_str,
+                    event_title,
+                )
+
+    if not matched_entries and pool.entries:
+        fallback_entries = _find_fallback_pool_entries(event_title, platforms, pool)
+        for fb in fallback_entries:
+            _register_entry(fb)
+        logger.info(
+            "[RULE-GUARD] Applied fallback source binding -> %s for event=%r",
+            [e.ref_id for e in matched_entries],
+            event_title,
+        )
+
+    # Fill missing platform from bound input entries if LLM omitted or miswrote it
+    if not platforms:
+        for me in matched_entries:
+            for p in me.platforms:
+                if p not in platforms:
+                    platforms.append(p)
+    if not platforms:
+        raise AnalyzerValidationError(
+            f"key_events[{idx}] ({event_title!r}) did not map to any valid PlatformName."
+        )
+
+    # Guardrail 1: Code-computed max(L1 > L2 > L3) confidence from bound authentic sources
+    if matched_entries:
+        effective_conf = ConfidenceTier.highest(e.confidence_tier for e in matched_entries)
+    else:
+        effective_conf = normalizer.parse_confidence(item.get("confidence_tier"))
+
+    # Guardrail 2: L3 rumor strictly capped at P1 (needs_verification=True)
+    raw_sev = normalizer.parse_severity(item.get("severity"))
+    effective_sev, was_downgraded = cap_severity_by_confidence(
+        raw_sev, effective_conf, max_sev_map
+    )
+    if was_downgraded:
+        logger.info(
+            "[RULE-GUARD] Downgraded L3 rumor severity %s -> %s for event=%r",
+            raw_sev.value,
+            effective_sev.value,
+            event_title,
+        )
+
+    needs_verif = (
+        bool(item.get("needs_verification", False))
+        or was_downgraded
+        or (effective_conf == ConfidenceTier.L3_RUMOR and effective_sev == SeverityLevel.P1)
+    )
+
+    # Guardrail 3: Mandatory non-empty 3 platform questions validated via StrategyEventCard
+    try:
+        return StrategyEventCard(
+            event_title=event_title,
+            platforms=platforms,
+            dimensions=dimensions,
+            severity=effective_sev,
+            confidence_tier=effective_conf,
+            needs_verification=needs_verif,
+            summary=str(item.get("summary") or ""),
+            platform_intent=str(item.get("platform_intent") or ""),
+            ecosystem_impact=str(item.get("ecosystem_impact") or ""),
+            strategy_implications=str(item.get("strategy_implications") or ""),
+            references=[e.to_source_reference() for e in matched_entries],
+        )
+    except ValidationError as exc:
+        raise AnalyzerValidationError(
+            f"key_events[{idx}] ({event_title!r}) failed '平台策略运营三问' validation: {exc}"
+        ) from exc
+
+
+def _apply_rule_guards_detailed(
     raw_payload: dict[str, Any],
     *,
     pool: SignalPool,
@@ -426,17 +597,8 @@ def apply_rule_guards(
     inventory_ctx: InventoryContext,
     report_date: str,
     run_id: str,
-) -> BriefReport:
-    """Enforce the three hard code-level guardrails defined in TDD Section 6.2:
-
-    1. Multi-source event merging preserves all authentic input links and computes
-       ``confidence_tier = max(L1 > L2 > L3)`` directly from bound input sources.
-    2. ``L3_自媒体传闻`` is strictly capped at ``P1`` (``needs_verification=True``),
-       never permitted to trigger ``P0`` on event cards, radar rows, or report header.
-    3. Every ``StrategyEventCard`` must provide non-empty ``platform_intent``,
-       ``ecosystem_impact``, and ``strategy_implications``; any hallucinated URL not
-       in ``pool`` is stripped and falls back to authentic input source links.
-    """
+) -> GuardedBriefResult:
+    """Apply all hard rule guards and collect any per-card validation failures without aborting."""
     normalizer = TaxonomyNormalizer(taxonomy)
     max_sev_map = taxonomy.confidence_rules.max_severity_by_confidence
 
@@ -448,151 +610,30 @@ def apply_rule_guards(
 
     guarded_events: list[StrategyEventCard] = []
     event_lookup_by_title: dict[str, StrategyEventCard] = {}
+    dropped_cards: list[CardValidationFailure] = []
+    dropped_titles: set[str] = set()
 
     for idx, item in enumerate(raw_events):
-        if not isinstance(item, dict):
-            raise AnalyzerValidationError(f"key_events[{idx}] must be an object.")
-
-        event_title = str(item.get("event_title") or "").strip()
-        if not event_title:
-            raise AnalyzerValidationError(f"key_events[{idx}] missing non-empty event_title.")
-
-        raw_plats = item.get("platforms") or []
-        platforms: list[PlatformName] = []
-        for rp in raw_plats if isinstance(raw_plats, list) else [raw_plats]:
-            parsed_p = normalizer.parse_platform(rp)
-            if parsed_p is not None and parsed_p not in platforms:
-                platforms.append(parsed_p)
-
-        raw_dims = item.get("dimensions") or []
-        dimensions: list[StrategyDimension] = []
-        for rd in raw_dims if isinstance(raw_dims, list) else [raw_dims]:
-            parsed_d = normalizer.parse_dimension(rd)
-            if parsed_d is not None and parsed_d not in dimensions:
-                dimensions.append(parsed_d)
-        if not dimensions:
-            raise AnalyzerValidationError(
-                f"key_events[{idx}] ({event_title!r}) did not map to any valid StrategyDimension."
-            )
-
-        # Resolve authentic input references (by ref_id and URL) & strip hallucinations
-        matched_entries: list[SignalPoolEntry] = []
-        seen_canon: set[str] = set()
-
-        def _register_entry(entry: SignalPoolEntry) -> None:
-            key = entry.canonical_url or entry.url
-            if key not in seen_canon:
-                seen_canon.add(key)
-                matched_entries.append(entry)
-
-        raw_source_ids = item.get("source_ids") or []
-        if isinstance(raw_source_ids, list):
-            for sid in raw_source_ids:
-                sid_key = str(sid or "").strip().upper()
-                if sid_key in pool.by_ref_id:
-                    _register_entry(pool.by_ref_id[sid_key])
-
-        raw_refs = item.get("references") or []
-        if isinstance(raw_refs, list):
-            for r_obj in raw_refs:
-                cand_url = (
-                    str(r_obj.get("url") or "").strip()
-                    if isinstance(r_obj, dict)
-                    else str(r_obj or "").strip()
-                )
-                if not cand_url:
-                    continue
-                resolved = pool.resolve_url(cand_url)
-                if resolved is not None:
-                    _register_entry(resolved)
-                else:
-                    logger.warning(
-                        "[RULE-GUARD] Stripped hallucinated URL not in input pool: %s (event=%r)",
-                        cand_url,
-                        event_title,
-                    )
-
-        raw_urls = item.get("urls") or []
-        if isinstance(raw_urls, list):
-            for cand_url in raw_urls:
-                url_str = str(cand_url or "").strip()
-                if not url_str:
-                    continue
-                resolved = pool.resolve_url(url_str)
-                if resolved is not None:
-                    _register_entry(resolved)
-                else:
-                    logger.warning(
-                        "[RULE-GUARD] Stripped hallucinated URL not in input pool: %s (event=%r)",
-                        url_str,
-                        event_title,
-                    )
-
-        if not matched_entries and pool.entries:
-            fallback_entries = _find_fallback_pool_entries(event_title, platforms, pool)
-            for fb in fallback_entries:
-                _register_entry(fb)
-            logger.info(
-                "[RULE-GUARD] Applied fallback source binding -> %s for event=%r",
-                [e.ref_id for e in matched_entries],
-                event_title,
-            )
-
-        # Fill missing platform from bound input entries if LLM omitted or miswrote it
-        if not platforms:
-            for me in matched_entries:
-                for p in me.platforms:
-                    if p not in platforms:
-                        platforms.append(p)
-        if not platforms:
-            raise AnalyzerValidationError(
-                f"key_events[{idx}] ({event_title!r}) did not map to any valid PlatformName."
-            )
-
-        # Guardrail 1: Code-computed max(L1 > L2 > L3) confidence from bound authentic sources
-        if matched_entries:
-            effective_conf = ConfidenceTier.highest(e.confidence_tier for e in matched_entries)
-        else:
-            effective_conf = normalizer.parse_confidence(item.get("confidence_tier"))
-
-        # Guardrail 2: L3 rumor strictly capped at P1 (needs_verification=True)
-        raw_sev = normalizer.parse_severity(item.get("severity"))
-        effective_sev, was_downgraded = cap_severity_by_confidence(
-            raw_sev, effective_conf, max_sev_map
-        )
-        if was_downgraded:
-            logger.info(
-                "[RULE-GUARD] Downgraded L3 rumor severity %s -> %s for event=%r",
-                raw_sev.value,
-                effective_sev.value,
-                event_title,
-            )
-
-        needs_verif = (
-            bool(item.get("needs_verification", False))
-            or was_downgraded
-            or (effective_conf == ConfidenceTier.L3_RUMOR and effective_sev == SeverityLevel.P1)
-        )
-
-        # Guardrail 3: Mandatory non-empty 3 platform questions validated via StrategyEventCard
+        raw_title = str(item.get("event_title") or "").strip() if isinstance(item, dict) else ""
         try:
-            card = StrategyEventCard(
-                event_title=event_title,
-                platforms=platforms,
-                dimensions=dimensions,
-                severity=effective_sev,
-                confidence_tier=effective_conf,
-                needs_verification=needs_verif,
-                summary=str(item.get("summary") or ""),
-                platform_intent=str(item.get("platform_intent") or ""),
-                ecosystem_impact=str(item.get("ecosystem_impact") or ""),
-                strategy_implications=str(item.get("strategy_implications") or ""),
-                references=[e.to_source_reference() for e in matched_entries],
+            card = _guard_single_event_card(
+                idx,
+                item,
+                pool=pool,
+                normalizer=normalizer,
+                max_sev_map=max_sev_map,
             )
-        except ValidationError as exc:
-            raise AnalyzerValidationError(
-                f"key_events[{idx}] ({event_title!r}) failed '平台策略运营三问' validation: {exc}"
-            ) from exc
+        except AnalyzerValidationError as exc:
+            dropped_cards.append(
+                CardValidationFailure(
+                    index=idx,
+                    event_title=raw_title,
+                    reason=str(exc),
+                )
+            )
+            if raw_title:
+                dropped_titles.add(raw_title.lower())
+            continue
 
         guarded_events.append(card)
         event_lookup_by_title[card.event_title.lower()] = card
@@ -612,7 +653,11 @@ def apply_rule_guards(
             if plat is None or dim is None or not r_title:
                 continue
 
-            matched_card = event_lookup_by_title.get(r_title.lower())
+            r_title_key = r_title.lower()
+            if r_title_key in dropped_titles and r_title_key not in event_lookup_by_title:
+                continue
+
+            matched_card = event_lookup_by_title.get(r_title_key)
             if matched_card is not None:
                 r_conf = matched_card.confidence_tier
                 r_sev = matched_card.severity
@@ -704,7 +749,7 @@ def apply_rule_guards(
     ]
     highest_severity = SeverityLevel.highest(all_severities)
 
-    return BriefReport(
+    report = BriefReport(
         report_date=report_date,
         run_id=run_id,
         run_mode=bundle.run_mode,
@@ -718,6 +763,53 @@ def apply_rule_guards(
         source_health_summary=format_source_health_summary(bundle.source_health),
         source_health=list(bundle.source_health),
     )
+    return GuardedBriefResult(report=report, dropped_cards=tuple(dropped_cards))
+
+
+def apply_rule_guards(
+    raw_payload: dict[str, Any],
+    *,
+    pool: SignalPool,
+    taxonomy: TaxonomyConfig,
+    bundle: DiffBundle,
+    inventory_ctx: InventoryContext,
+    report_date: str,
+    run_id: str,
+    drop_invalid_cards: bool = False,
+) -> BriefReport:
+    """Enforce the three hard code-level guardrails defined in TDD Section 6.2:
+
+    1. Multi-source event merging preserves all authentic input links and computes
+       ``confidence_tier = max(L1 > L2 > L3)`` directly from bound input sources.
+    2. ``L3_自媒体传闻`` is strictly capped at ``P1`` (``needs_verification=True``),
+       never permitted to trigger ``P0`` on event cards, radar rows, or report header.
+    3. Every ``StrategyEventCard`` must provide non-empty ``platform_intent``,
+       ``ecosystem_impact``, and ``strategy_implications``; any hallucinated URL not
+       in ``pool`` is stripped and falls back to authentic input source links.
+
+    When ``drop_invalid_cards=True``, individual cards failing validation are logged
+    and discarded so remaining valid cards still generate the brief.
+    """
+    result = _apply_rule_guards_detailed(
+        raw_payload,
+        pool=pool,
+        taxonomy=taxonomy,
+        bundle=bundle,
+        inventory_ctx=inventory_ctx,
+        report_date=report_date,
+        run_id=run_id,
+    )
+    if result.dropped_cards:
+        if not drop_invalid_cards:
+            raise AnalyzerValidationError(result.dropped_cards[0].reason)
+        for failure in result.dropped_cards:
+            logger.warning(
+                "[RULE-GUARD] Dropped invalid card | index=%d | title=%r | reason=%s",
+                failure.index,
+                failure.event_title,
+                failure.reason,
+            )
+    return result.report
 
 
 def _build_triage_prompts(chunk_lines: list[str], max_select: int) -> tuple[str, str]:
@@ -813,6 +905,27 @@ def _build_main_analysis_prompts(
         user_sections.append("未挂载个性化家底上下文，inventory_insights 必须输出空数组 []。")
 
     return (system_prompt, "\n\n".join(user_sections))
+
+
+def _build_card_validation_retry_prompt(
+    original_user_prompt: str,
+    failures: tuple[CardValidationFailure, ...],
+) -> str:
+    """Append targeted validation feedback when retrying main analysis after card failures."""
+    failure_lines = [
+        f"- key_events[{f.index}] ({f.event_title!r}): {f.reason}"
+        if f.event_title
+        else f"- key_events[{f.index}]: {f.reason}"
+        for f in failures
+    ]
+    return (
+        f"{original_user_prompt}\n\n"
+        "【重要重试提醒】上一次输出中存在以下 key_events 卡片未通过规则校验：\n"
+        + "\n".join(failure_lines)
+        + "\n请重新输出严格合法的 JSON，务必确保每张 key_events 卡片都完整填写非空的 "
+        "event_title、platforms（五大平台之一）、dimensions（八大策略维度之一）、summary、"
+        "platform_intent、ecosystem_impact、strategy_implications（平台策略运营三问严禁留空）。"
+    )
 
 
 class StrategyAnalyzer:
@@ -983,7 +1096,7 @@ class StrategyAnalyzer:
         )
         parsed_payload = extract_json_object(raw_completion)
 
-        return apply_rule_guards(
+        first_result = _apply_rule_guards_detailed(
             parsed_payload,
             pool=pool,
             taxonomy=self._cfg.taxonomy,
@@ -992,3 +1105,77 @@ class StrategyAnalyzer:
             report_date=report_date,
             run_id=run_id,
         )
+        if not first_result.dropped_cards:
+            return first_result.report
+
+        failure_brief = "; ".join(
+            f"key_events[{f.index}]({f.event_title or 'untitled'})"
+            for f in first_result.dropped_cards
+        )
+        logger.warning(
+            "[RULE-GUARD] Initial analysis had %d invalid card(s) (%s); retrying analysis once.",
+            len(first_result.dropped_cards),
+            failure_brief,
+        )
+
+        retry_prompt = _build_card_validation_retry_prompt(
+            usr_prompt, first_result.dropped_cards
+        )
+        chosen_result = first_result
+        try:
+            retry_completion = await client.complete_json(
+                model=self._cfg.env.llm_model,
+                system_prompt=sys_prompt,
+                user_prompt=retry_prompt,
+                temperature=llm_cfg.temperature,
+                max_tokens=llm_cfg.max_tokens,
+            )
+            retry_payload = extract_json_object(retry_completion)
+            retry_result = _apply_rule_guards_detailed(
+                retry_payload,
+                pool=pool,
+                taxonomy=self._cfg.taxonomy,
+                bundle=bundle,
+                inventory_ctx=active_ctx,
+                report_date=report_date,
+                run_id=run_id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "[RULE-GUARD] Analysis retry failed (%s: %s); falling back to initial valid cards (%d kept, %d dropped).",
+                type(exc).__name__,
+                exc,
+                len(first_result.report.key_events),
+                len(first_result.dropped_cards),
+            )
+        else:
+            if not retry_result.dropped_cards:
+                logger.info(
+                    "[RULE-GUARD] Analysis retry succeeded; all %d key_events passed validation.",
+                    len(retry_result.report.key_events),
+                )
+                return retry_result.report
+
+            if len(retry_result.report.key_events) >= len(first_result.report.key_events):
+                chosen_result = retry_result
+            else:
+                logger.warning(
+                    "[RULE-GUARD] Analysis retry still had invalid cards and fewer valid cards (%d < %d); keeping initial valid cards.",
+                    len(retry_result.report.key_events),
+                    len(first_result.report.key_events),
+                )
+                chosen_result = first_result
+
+        for failure in chosen_result.dropped_cards:
+            logger.warning(
+                "[RULE-GUARD] Dropped invalid card after retry | index=%d | title=%r | reason=%s",
+                failure.index,
+                failure.event_title,
+                failure.reason,
+            )
+        logger.warning(
+            "[RULE-GUARD] Continuing brief generation after dropping %d invalid card(s); kept %d valid card(s).",
+            len(chosen_result.dropped_cards),
+            len(chosen_result.report.key_events),
+        )
+        return chosen_result.report

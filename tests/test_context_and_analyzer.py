@@ -26,6 +26,8 @@ from strategy_monitor.context import (
 from strategy_monitor.core.analyzer import (
     AnalyzerValidationError,
     StrategyAnalyzer,
+    apply_rule_guards,
+    build_signal_pool,
     extract_json_object,
 )
 from strategy_monitor.models import (
@@ -34,6 +36,7 @@ from strategy_monitor.models import (
     AppState,
     ConfidenceTier,
     DiffBundle,
+    InventoryContext,
     PlatformName,
     RawItem,
     RunMode,
@@ -504,8 +507,297 @@ def test_multi_source_merge_max_confidence_and_url_anti_hallucination(
     assert [r.url for r in c2.references] == [url_lazada]
 
 
-def test_analyzer_rejects_missing_three_platform_questions(
+def test_apply_rule_guards_strict_vs_drop_invalid_cards(
     real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundle = DiffBundle(
+        run_mode=RunMode.INCREMENTAL,
+        new_articles=[
+            _make_raw_item(
+                title="TikTok Shop 美区黑五大促复盘",
+                url="https://www.baijing.cn/tts-bfcm",
+                platforms=[PlatformName.TIKTOK_SHOP],
+            )
+        ],
+    )
+    pool = build_signal_pool(bundle.new_articles, [])
+    bad_payload = {
+        "tldr": ["简报"],
+        "key_events": [
+            {
+                "event_title": "缺失第三问的异常卡片",
+                "platforms": ["TikTok Shop"],
+                "dimensions": ["大促玩法"],
+                "severity": "P1",
+                "confidence_tier": "L2_权威媒体",
+                "summary": "大促摘要",
+                "platform_intent": "拉动直播 GMV 峰值",
+                "ecosystem_impact": "达人带货占比提升",
+                "strategy_implications": "   ",  # Blank -> MUST fail strict validation!
+                "source_ids": ["A001"],
+            }
+        ],
+    }
+
+    with pytest.raises(AnalyzerValidationError, match="平台策略运营三问"):
+        apply_rule_guards(
+            bad_payload,
+            pool=pool,
+            taxonomy=real_app_config.taxonomy,
+            bundle=bundle,
+            inventory_ctx=InventoryContext(enabled=False),
+            report_date="2026-12-11",
+            run_id="run_bad_3q_strict",
+        )
+
+    with caplog.at_level("WARNING", logger="strategy_monitor.core.analyzer"):
+        tolerant_report = apply_rule_guards(
+            bad_payload,
+            pool=pool,
+            taxonomy=real_app_config.taxonomy,
+            bundle=bundle,
+            inventory_ctx=InventoryContext(enabled=False),
+            report_date="2026-12-11",
+            run_id="run_bad_3q_drop",
+            drop_invalid_cards=True,
+        )
+    assert tolerant_report.key_events == []
+    assert "Dropped invalid card" in caplog.text
+
+
+def test_analyzer_retries_once_on_invalid_card_and_recovers_full_brief(
+    real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundle = DiffBundle(
+        run_mode=RunMode.INCREMENTAL,
+        new_articles=[
+            _make_raw_item(
+                title="TikTok Shop 美区上调佣金",
+                url="https://www.baijing.cn/tts-comm",
+                platforms=[PlatformName.TIKTOK_SHOP],
+            ),
+            _make_raw_item(
+                title="Temu 加速英国本地仓建设并受欧盟关税新政影响",
+                url="https://www.baijing.cn/temu-uk-eu",
+                platforms=[PlatformName.TEMU],
+            ),
+        ],
+    )
+
+    attempt = 0
+
+    def _handler(_call: dict[str, Any]) -> dict[str, Any]:
+        nonlocal attempt
+        attempt += 1
+        return {
+            "tldr": ["TikTok Shop 上调佣金；Temu 加速英国本地仓建设。"],
+            "key_events": [
+                {
+                    "event_title": "TikTok Shop 美区调整佣金费率",
+                    "platforms": ["TikTok Shop"],
+                    "dimensions": ["商家佣金与扶持政策"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "平台对重点类目抽佣上调。",
+                    "platform_intent": "提升美区商业化变现率。",
+                    "ecosystem_impact": "中小商家毛利收窄。",
+                    "strategy_implications": "核对美区竞品费率梯度。",
+                    "source_ids": ["A001"],
+                },
+                {
+                    "event_title": "Temu加速英国本地仓建设并受欧盟关税新政影响",
+                    "platforms": ["Temu"],
+                    "dimensions": ["物流时效", "美国与东南亚合规"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "Temu 在英国扩充本地仓并应对欧盟小包关税调整。",
+                    "platform_intent": "降低跨境直邮清关与关税敞口，提升履约时效。",
+                    "ecosystem_impact": "海外仓大件卖家获流量倾斜，直邮白牌承压。",
+                    "strategy_implications": "" if attempt == 1 else "评估欧洲本地仓招商门槛与关税成本传导。",
+                    "source_ids": ["A002"],
+                },
+            ],
+        }
+
+    fake_llm = FakeLLMClient(_handler)
+    analyzer = StrategyAnalyzer(real_app_config, llm_client=fake_llm)
+    with caplog.at_level("INFO", logger="strategy_monitor.core.analyzer"):
+        report = asyncio.run(
+            analyzer.analyze(bundle, report_date="2026-12-11", run_id="run_retry_ok")
+        )
+
+    assert len(fake_llm.calls) == 2
+    assert "重要重试提醒" in fake_llm.calls[1]["user_prompt"]
+    assert "key_events[1]" in fake_llm.calls[1]["user_prompt"]
+    assert len(report.key_events) == 2
+    assert report.key_events[1].strategy_implications == "评估欧洲本地仓招商门槛与关税成本传导。"
+    assert "retrying analysis once" in caplog.text
+    assert "Analysis retry succeeded" in caplog.text
+
+
+def test_analyzer_drops_persistently_invalid_card_after_retry_and_keeps_valid_cards(
+    real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundle = DiffBundle(
+        run_mode=RunMode.INCREMENTAL,
+        new_articles=[
+            _make_raw_item(
+                title="TikTok Shop 美区黑五大促复盘",
+                url="https://www.baijing.cn/tts-bfcm",
+                platforms=[PlatformName.TIKTOK_SHOP],
+            ),
+            _make_raw_item(
+                title="Temu 加速英国本地仓建设并受欧盟关税新政影响",
+                url="https://www.baijing.cn/temu-uk-eu",
+                platforms=[PlatformName.TEMU],
+            ),
+        ],
+    )
+
+    fake_llm = FakeLLMClient(
+        lambda _call: {
+            "tldr": ["TikTok Shop 黑五放量；Temu 布局英国本地仓。"],
+            "radar_table": [
+                {
+                    "platform": "TikTok Shop",
+                    "dimension": "大促玩法",
+                    "event_title": "TikTok Shop 美区黑五大促升级达人补贴",
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                },
+                {
+                    "platform": "Temu",
+                    "dimension": "物流时效",
+                    "event_title": "Temu加速英国本地仓建设并受欧盟关税新政影响",
+                    "severity": "P0",
+                    "confidence_tier": "L2_权威媒体",
+                },
+            ],
+            "key_events": [
+                {
+                    "event_title": "TikTok Shop 美区黑五大促升级达人补贴",
+                    "platforms": ["TikTok Shop"],
+                    "dimensions": ["大促玩法"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "大促期间加码头部与腰部达人带货补贴。",
+                    "platform_intent": "拉动内容场 GMV 峰值与新客转化。",
+                    "ecosystem_impact": "达人带货占比提升，纯货架商家承压。",
+                    "strategy_implications": "复盘大促内容场补贴 ROI 与货架协同节奏。",
+                    "source_ids": ["A001"],
+                },
+                {
+                    "event_title": "Temu加速英国本地仓建设并受欧盟关税新政影响",
+                    "platforms": ["Temu"],
+                    "dimensions": ["物流时效"],
+                    "severity": "P0",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "Temu 加速英国本地仓布局。",
+                    "platform_intent": "规避直邮关税并缩短履约时效。",
+                    "ecosystem_impact": "本土备货商家优先获得流量分配。",
+                    "strategy_implications": "",  # Persistently empty across both attempts
+                    "source_ids": ["A002"],
+                },
+            ],
+        }
+    )
+
+    analyzer = StrategyAnalyzer(real_app_config, llm_client=fake_llm)
+    with caplog.at_level("WARNING", logger="strategy_monitor.core.analyzer"):
+        report = asyncio.run(
+            analyzer.analyze(bundle, report_date="2026-12-11", run_id="run_drop_card")
+        )
+
+    # Retried exactly once, dropped key_events[1], kept key_events[0] without failing run
+    assert len(fake_llm.calls) == 2
+    assert len(report.key_events) == 1
+    assert report.key_events[0].event_title == "TikTok Shop 美区黑五大促升级达人补贴"
+    # Dropped card's radar row is also removed so its P0 severity does not leak to header
+    assert [row.event_title for row in report.radar_table] == [
+        "TikTok Shop 美区黑五大促升级达人补贴"
+    ]
+    assert report.highest_severity == SeverityLevel.P1
+    assert "Dropped invalid card after retry" in caplog.text
+    assert "Temu加速英国本地仓建设并受欧盟关税新政影响" in caplog.text
+
+
+def test_analyzer_falls_back_to_initial_valid_cards_when_retry_fails(
+    real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundle = DiffBundle(
+        run_mode=RunMode.INCREMENTAL,
+        new_articles=[
+            _make_raw_item(
+                title="Shopee 调整东南亚免运门槛",
+                url="https://www.baijing.cn/shopee-fs",
+                platforms=[PlatformName.SHOPEE],
+            ),
+            _make_raw_item(
+                title="Temu 欧洲仓动态",
+                url="https://www.baijing.cn/temu-eu",
+                platforms=[PlatformName.TEMU],
+            ),
+        ],
+    )
+
+    attempt = 0
+
+    def _handler(_call: dict[str, Any]) -> dict[str, Any]:
+        nonlocal attempt
+        attempt += 1
+        if attempt == 2:
+            raise RuntimeError("Simulated retry timeout")
+        return {
+            "tldr": ["Shopee 调整免运门槛。"],
+            "key_events": [
+                {
+                    "event_title": "Shopee 调整东南亚免运门槛",
+                    "platforms": ["Shopee"],
+                    "dimensions": ["补贴与价格政策"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "部分站点上调免运券最低消费额。",
+                    "platform_intent": "优化补贴效率、提升单均 UE。",
+                    "ecosystem_impact": "低客单卖家转化率承压。",
+                    "strategy_implications": "跟踪各国站点凑单门槛与转化弹性。",
+                    "source_ids": ["A001"],
+                },
+                {
+                    "event_title": "残缺卡片",
+                    "platforms": ["Temu"],
+                    "dimensions": ["物流时效"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "摘要",
+                    "platform_intent": "意图",
+                    "ecosystem_impact": "影响",
+                    "strategy_implications": "   ",
+                    "source_ids": ["A002"],
+                },
+            ],
+        }
+
+    fake_llm = FakeLLMClient(_handler)
+    analyzer = StrategyAnalyzer(real_app_config, llm_client=fake_llm)
+    with caplog.at_level("WARNING", logger="strategy_monitor.core.analyzer"):
+        report = asyncio.run(
+            analyzer.analyze(bundle, report_date="2026-12-11", run_id="run_retry_err_fallback")
+        )
+
+    assert len(fake_llm.calls) == 2
+    assert len(report.key_events) == 1
+    assert report.key_events[0].event_title == "Shopee 调整东南亚免运门槛"
+    assert "Analysis retry failed" in caplog.text
+    assert "Dropped invalid card after retry" in caplog.text
+
+
+def test_analyzer_drops_all_cards_when_only_card_stays_invalid_after_retry(
+    real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     bundle = DiffBundle(
         run_mode=RunMode.INCREMENTAL,
@@ -519,10 +811,10 @@ def test_analyzer_rejects_missing_three_platform_questions(
     )
     fake_llm = FakeLLMClient(
         lambda _call: {
-            "tldr": ["简报"],
+            "tldr": ["大促复盘简报"],
             "key_events": [
                 {
-                    "event_title": "缺失第三问的异常卡片",
+                    "event_title": "缺失第三问的唯一卡片",
                     "platforms": ["TikTok Shop"],
                     "dimensions": ["大促玩法"],
                     "severity": "P1",
@@ -530,17 +822,24 @@ def test_analyzer_rejects_missing_three_platform_questions(
                     "summary": "大促摘要",
                     "platform_intent": "拉动直播 GMV 峰值",
                     "ecosystem_impact": "达人带货占比提升",
-                    "strategy_implications": "   ",  # Blank -> MUST fail validation!
+                    "strategy_implications": "   ",
                     "source_ids": ["A001"],
                 }
             ],
         }
     )
+
     analyzer = StrategyAnalyzer(real_app_config, llm_client=fake_llm)
-    with pytest.raises(AnalyzerValidationError, match="平台策略运营三问"):
-        asyncio.run(
-            analyzer.analyze(bundle, report_date="2026-12-11", run_id="run_bad_3q")
+    with caplog.at_level("WARNING", logger="strategy_monitor.core.analyzer"):
+        report = asyncio.run(
+            analyzer.analyze(bundle, report_date="2026-12-11", run_id="run_all_bad_3q")
         )
+
+    assert len(fake_llm.calls) == 2
+    assert report.key_events == []
+    assert report.radar_table == []
+    assert report.highest_severity == SeverityLevel.ROUTINE
+    assert "Dropped invalid card after retry" in caplog.text
 
 
 # ---------------------------------------------------------------------------

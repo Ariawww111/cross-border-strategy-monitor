@@ -596,6 +596,106 @@ def test_pipeline_failure_sends_alert_email_and_preserves_baseline(tmp_path: Pat
     assert res_double.critical_alert_path is not None and res_double.critical_alert_path.exists()
 
 
+def test_pipeline_survives_single_card_validation_failure_and_completes_brief(
+    tmp_path: Path,
+) -> None:
+    cfg = _build_isolated_app_config(tmp_path)
+    sent_emails: list[dict[str, Any]] = []
+    notifier = SMTPNotifier(cfg.env, smtp_factory=FakeSMTPServer(sent_emails))
+
+    # Establish Day 1 baseline first
+    def day1_handler(request: httpx.Request) -> httpx.Response:
+        if "rss" in str(request.url):
+            return httpx.Response(200, headers={"content-type": "application/rss+xml"}, text=MOCK_RSS_DAY1)
+        return httpx.Response(200, headers={"content-type": "application/json"}, text=MOCK_ITUNES_DAY1)
+
+    async def _setup_base() -> None:
+        transport = httpx.MockTransport(day1_handler)
+        async with DualChannelHttpClient(
+            direct_transport=transport, proxy_transport=transport
+        ) as client:
+            await run_monitor_pipeline(
+                cfg,
+                no_email=True,
+                skip_network_probe=True,
+                http_client=client,
+                context_provider=NullContextProvider(),
+                now_local=FIXED_LOCAL,
+            )
+
+    asyncio.run(_setup_base())
+
+    # Day 2: key_events[1] persistently lacks strategy_implications -> retry once, drop it, deliver valid card
+    def day2_handler(request: httpx.Request) -> httpx.Response:
+        if "rss" in str(request.url):
+            return httpx.Response(200, headers={"content-type": "application/rss+xml"}, text=MOCK_RSS_DAY2)
+        return httpx.Response(200, headers={"content-type": "application/json"}, text=MOCK_ITUNES_DAY2)
+
+    partial_invalid_payload = {
+        "tldr": ["TikTok Shop 美区上调佣金并加码半托管履约补贴。"],
+        "key_events": [
+            {
+                "event_title": "TikTok Shop 美区上调佣金并加码半托管履约补贴",
+                "platforms": ["TikTok Shop"],
+                "dimensions": ["商家佣金与扶持政策", "托管模式"],
+                "severity": "P0",
+                "confidence_tier": "L2_权威媒体",
+                "summary": "全类目抽佣提至 8%，同步返佣补贴本土仓半托管。",
+                "platform_intent": "提升 Take Rate 同时引导供给向本土仓半托管迁移。",
+                "ecosystem_impact": "直邮白牌毛利承压，本土仓卖家获得费率与时效双重优势。",
+                "strategy_implications": "测算美区同类目费率差与本土仓扶持政策对标空间。",
+                "source_ids": ["A001"],
+            },
+            {
+                "event_title": "Temu加速英国本地仓建设并受欧盟关税新政影响",
+                "platforms": ["Temu"],
+                "dimensions": ["物流时效"],
+                "severity": "P1",
+                "confidence_tier": "L2_权威媒体",
+                "summary": "Temu 扩充英国本地仓并应对欧盟关税调整。",
+                "platform_intent": "降低直邮清关与关税成本。",
+                "ecosystem_impact": "海外仓卖家获流量加权。",
+                "strategy_implications": "",
+                "source_ids": ["A001"],
+            },
+        ],
+    }
+    mock_llm = MockLLMClient(partial_invalid_payload)
+
+    async def _run_day2() -> PipelineRunResult:
+        transport = httpx.MockTransport(day2_handler)
+        async with DualChannelHttpClient(
+            direct_transport=transport, proxy_transport=transport
+        ) as client:
+            return await run_monitor_pipeline(
+                cfg,
+                skip_network_probe=True,
+                http_client=client,
+                llm_client=mock_llm,
+                context_provider=NullContextProvider(),
+                notifier=notifier,
+                now_local=FIXED_LOCAL,
+            )
+
+    res = asyncio.run(_run_day2())
+    assert res.status == RunStatus.COMPLETED
+    assert res.alert_sent is False
+    assert res.email_sent is True
+    assert mock_llm.call_count == 2  # 1 initial + 1 retry
+    assert res.report is not None
+    assert [c.event_title for c in res.report.key_events] == [
+        "TikTok Shop 美区上调佣金并加码半托管履约补贴"
+    ]
+    assert len(sent_emails) == 1
+    assert sent_emails[0]["subject"].startswith("[P0异动]")
+    assert res.archive_paths is not None and res.archive_paths.markdown_path.exists()
+    archive_md = res.archive_paths.markdown_path.read_text(encoding="utf-8")
+    assert "TikTok Shop 美区上调佣金并加码半托管履约补贴" in archive_md
+    assert "Temu加速英国本地仓建设并受欧盟关税新政影响" not in archive_md
+    storage = StateStorage(cfg.settings.storage.sqlite_path)
+    assert storage.count_seen_articles() == 2
+
+
 # ---------------------------------------------------------------------------
 # 4. CLI & Windows Scheduler Deployment Script Tests
 # ---------------------------------------------------------------------------
