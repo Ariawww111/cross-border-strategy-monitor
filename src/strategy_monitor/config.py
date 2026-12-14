@@ -122,7 +122,7 @@ class LLMSettingsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=4096, ge=128, le=32768)
+    max_tokens: int = Field(default=8192, ge=128, le=32768)
     request_timeout_seconds: float = Field(default=90.0, gt=0.0, le=300.0)
     max_retries: int = Field(default=2, ge=0, le=10)
     summary_max_chars: int = Field(default=220, ge=50, le=2000)

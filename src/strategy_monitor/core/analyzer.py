@@ -116,7 +116,16 @@ class OpenAICompatibleChatClient:
                 max_tokens=max_tokens,
             )
 
-        content = resp.choices[0].message.content if resp.choices else None
+        choice = resp.choices[0] if resp.choices else None
+        finish_reason = getattr(choice, "finish_reason", None) if choice else None
+        if finish_reason == "length":
+            logger.warning(
+                "Model %r completion hit max_tokens=%d (finish_reason='length'); JSON output may be truncated.",
+                model,
+                max_tokens,
+            )
+
+        content = choice.message.content if choice else None
         if not content or not content.strip():
             raise AnalyzerValidationError(f"Model {model!r} returned empty completion content.")
         return content.strip()
@@ -137,7 +146,10 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError as exc:
-        raise AnalyzerValidationError(f"Failed to decode LLM output as JSON: {exc}") from exc
+        try:
+            parsed = json.loads(cleaned, strict=False)
+        except json.JSONDecodeError:
+            raise AnalyzerValidationError(f"Failed to decode LLM output as JSON: {exc}") from exc
 
     if not isinstance(parsed, dict):
         raise AnalyzerValidationError(
@@ -852,7 +864,8 @@ def _build_main_analysis_prompts(
    - platform_intent：平台推此策略的核心意图是什么（拉新供给 / 提 Take Rate / 降补贴控亏损 / 抢占用户价格心智 / 应对监管合规）？
    - ecosystem_impact：对商家侧、达人侧、用户侧/价格力等双边生态分别产生什么博弈影响？
    - strategy_implications：对平台策略运营团队有何预警、对标参考或可排查动作？
-3. 只输出严格合法的 JSON 对象，结构如下：
+3. 精炼聚焦输出：key_events 聚焦当日最重要的 3~8 张核心平台策略动态卡片（同事件充分合并、每字段简洁精炼，避免冗长导致 JSON 截断）；字符串内部如需引用请使用中文引号「」或正确转义双引号。
+4. 只输出严格合法的 JSON 对象，结构如下：
 {{
   "tldr": ["核心结论1（3句话内看懂今日重点）", "核心结论2"],
   "radar_table": [
@@ -905,6 +918,21 @@ def _build_main_analysis_prompts(
         user_sections.append("未挂载个性化家底上下文，inventory_insights 必须输出空数组 []。")
 
     return (system_prompt, "\n\n".join(user_sections))
+
+
+def _build_json_format_retry_prompt(
+    original_user_prompt: str,
+    error_reason: str,
+) -> str:
+    """Append targeted JSON-formatting feedback when retrying main analysis after decode failure."""
+    return (
+        f"{original_user_prompt}\n\n"
+        f"【重要重试提醒】上一次输出的 JSON 无法解析或顶层结构不合法（错误：{error_reason}）。\n"
+        "请重新输出严格合法且完整的 JSON 对象：\n"
+        "1. 聚焦最重要的 3~6 张高价值平台策略事件卡片（同事件充分归并、字段表述精炼，避免输出超长截断）；\n"
+        "2. 字符串内严禁出现未转义的英文双引号或非法换行，引用请改用中文引号「」；\n"
+        "3. 确保所有大括号、中括号和逗号严格闭合，且只输出纯 JSON 对象。"
+    )
 
 
 def _build_card_validation_retry_prompt(
@@ -1087,24 +1115,68 @@ class StrategyAnalyzer:
             pool, bundle, active_ctx, report_date
         )
 
-        raw_completion = await client.complete_json(
-            model=self._cfg.env.llm_model,
-            system_prompt=sys_prompt,
-            user_prompt=usr_prompt,
-            temperature=llm_cfg.temperature,
-            max_tokens=llm_cfg.max_tokens,
-        )
-        parsed_payload = extract_json_object(raw_completion)
+        try:
+            raw_completion = await client.complete_json(
+                model=self._cfg.env.llm_model,
+                system_prompt=sys_prompt,
+                user_prompt=usr_prompt,
+                temperature=llm_cfg.temperature,
+                max_tokens=llm_cfg.max_tokens,
+            )
+            parsed_payload = extract_json_object(raw_completion)
+            first_result = _apply_rule_guards_detailed(
+                parsed_payload,
+                pool=pool,
+                taxonomy=self._cfg.taxonomy,
+                bundle=bundle,
+                inventory_ctx=active_ctx,
+                report_date=report_date,
+                run_id=run_id,
+            )
+        except AnalyzerValidationError as exc:
+            logger.warning(
+                "[RULE-GUARD] Initial analysis JSON parse/schema failed (%s); retrying analysis once.",
+                exc,
+            )
+            retry_prompt = _build_json_format_retry_prompt(usr_prompt, str(exc))
+            retry_completion = await client.complete_json(
+                model=self._cfg.env.llm_model,
+                system_prompt=sys_prompt,
+                user_prompt=retry_prompt,
+                temperature=llm_cfg.temperature,
+                max_tokens=llm_cfg.max_tokens,
+            )
+            retry_payload = extract_json_object(retry_completion)
+            retry_result = _apply_rule_guards_detailed(
+                retry_payload,
+                pool=pool,
+                taxonomy=self._cfg.taxonomy,
+                bundle=bundle,
+                inventory_ctx=active_ctx,
+                report_date=report_date,
+                run_id=run_id,
+            )
+            if not retry_result.dropped_cards:
+                logger.info(
+                    "[RULE-GUARD] JSON-format analysis retry succeeded; all %d key_events passed validation.",
+                    len(retry_result.report.key_events),
+                )
+                return retry_result.report
 
-        first_result = _apply_rule_guards_detailed(
-            parsed_payload,
-            pool=pool,
-            taxonomy=self._cfg.taxonomy,
-            bundle=bundle,
-            inventory_ctx=active_ctx,
-            report_date=report_date,
-            run_id=run_id,
-        )
+            for failure in retry_result.dropped_cards:
+                logger.warning(
+                    "[RULE-GUARD] Dropped invalid card after JSON retry | index=%d | title=%r | reason=%s",
+                    failure.index,
+                    failure.event_title,
+                    failure.reason,
+                )
+            logger.warning(
+                "[RULE-GUARD] Continuing brief generation after dropping %d invalid card(s); kept %d valid card(s).",
+                len(retry_result.dropped_cards),
+                len(retry_result.report.key_events),
+            )
+            return retry_result.report
+
         if not first_result.dropped_cards:
             return first_result.report
 

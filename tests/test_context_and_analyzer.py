@@ -972,3 +972,141 @@ def test_extract_json_object_strips_qwen3_think_blocks() -> None:
     raw = '<think>Let me analyze {"temp": 1} first.</think>\n```json\n{"tldr": ["ok"]}\n```'
     parsed = extract_json_object(raw)
     assert parsed == {"tldr": ["ok"]}
+
+
+def test_extract_json_object_tolerates_raw_newline_inside_string() -> None:
+    raw = '{"tldr": ["第一行\n第二行"]}'
+    parsed = extract_json_object(raw)
+    assert parsed == {"tldr": ["第一行\n第二行"]}
+
+
+def test_analyzer_retries_once_on_malformed_json_and_recovers(
+    real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundle = DiffBundle(
+        run_mode=RunMode.INCREMENTAL,
+        new_articles=[
+            _make_raw_item(
+                title="TikTok Shop 美区调整佣金政策",
+                url="https://www.baijing.cn/tts-comm-json",
+                platforms=[PlatformName.TIKTOK_SHOP],
+            )
+        ],
+    )
+    attempt = 0
+
+    def _handler(_call: dict[str, Any]) -> Any:
+        nonlocal attempt
+        attempt += 1
+        if attempt == 1:
+            return '{"tldr": ["截断"], "key_events": [{"event_title": "缺逗号" "platforms": ["TikTok Shop"]}]}'
+        return {
+            "tldr": ["TikTok Shop 美区调整佣金政策。"],
+            "key_events": [
+                {
+                    "event_title": "TikTok Shop 美区调整佣金政策",
+                    "platforms": ["TikTok Shop"],
+                    "dimensions": ["商家佣金与扶持政策"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "平台对核心类目抽佣比例上调。",
+                    "platform_intent": "提升平台商业化变现率。",
+                    "ecosystem_impact": "商家毛利承压，优胜劣汰加快。",
+                    "strategy_implications": "核对美区同类目抽佣差距。",
+                    "source_ids": ["A001"],
+                }
+            ],
+        }
+
+    fake_llm = FakeLLMClient(_handler)
+    analyzer = StrategyAnalyzer(real_app_config, llm_client=fake_llm)
+    with caplog.at_level("INFO", logger="strategy_monitor.core.analyzer"):
+        report = asyncio.run(
+            analyzer.analyze(bundle, report_date="2026-12-14", run_id="run_json_retry_ok")
+        )
+
+    assert len(fake_llm.calls) == 2
+    assert fake_llm.calls[0]["max_tokens"] == 8192
+    assert "无法解析" in fake_llm.calls[1]["user_prompt"]
+    assert len(report.key_events) == 1
+    assert report.key_events[0].event_title == "TikTok Shop 美区调整佣金政策"
+    assert "JSON parse/schema failed" in caplog.text
+    assert "JSON-format analysis retry succeeded" in caplog.text
+
+
+def test_analyzer_json_retry_drops_invalid_card_and_raises_on_double_malformed_json(
+    real_app_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bundle = DiffBundle(
+        run_mode=RunMode.INCREMENTAL,
+        new_articles=[
+            _make_raw_item(
+                title="Shopee 调整东南亚站点免运策略",
+                url="https://www.baijing.cn/shopee-json-retry",
+                platforms=[PlatformName.SHOPEE],
+            ),
+            _make_raw_item(
+                title="Temu 欧洲清关动态",
+                url="https://www.baijing.cn/temu-json-retry",
+                platforms=[PlatformName.TEMU],
+            ),
+        ],
+    )
+    attempt = 0
+
+    def _partial_handler(_call: dict[str, Any]) -> Any:
+        nonlocal attempt
+        attempt += 1
+        if attempt == 1:
+            return '{"tldr": ["truncated'
+        return {
+            "tldr": ["Shopee 调整免运策略。"],
+            "key_events": [
+                {
+                    "event_title": "Shopee 调整东南亚免运策略",
+                    "platforms": ["Shopee"],
+                    "dimensions": ["补贴与价格政策"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "上调部分站点免运门槛。",
+                    "platform_intent": "控补贴提单均 UE。",
+                    "ecosystem_impact": "低客单卖家转化承压。",
+                    "strategy_implications": "跟踪免运门槛与客单价变化。",
+                    "source_ids": ["A001"],
+                },
+                {
+                    "event_title": "残缺卡片",
+                    "platforms": ["Temu"],
+                    "dimensions": ["美国与东南亚合规"],
+                    "severity": "P1",
+                    "confidence_tier": "L2_权威媒体",
+                    "summary": "摘要",
+                    "platform_intent": "意图",
+                    "ecosystem_impact": "影响",
+                    "strategy_implications": "",
+                    "source_ids": ["A002"],
+                },
+            ],
+        }
+
+    partial_llm = FakeLLMClient(_partial_handler)
+    analyzer = StrategyAnalyzer(real_app_config, llm_client=partial_llm)
+    with caplog.at_level("WARNING", logger="strategy_monitor.core.analyzer"):
+        report = asyncio.run(
+            analyzer.analyze(bundle, report_date="2026-12-14", run_id="run_json_retry_partial")
+        )
+
+    assert len(partial_llm.calls) == 2
+    assert [c.event_title for c in report.key_events] == ["Shopee 调整东南亚免运策略"]
+    assert "Dropped invalid card after JSON retry" in caplog.text
+
+    # If both attempts return unparseable JSON, raise AnalyzerValidationError cleanly
+    always_broken_llm = FakeLLMClient(lambda _call: '{"broken": [1, 2')
+    broken_analyzer = StrategyAnalyzer(real_app_config, llm_client=always_broken_llm)
+    with pytest.raises(AnalyzerValidationError, match="Failed to decode LLM output as JSON"):
+        asyncio.run(
+            broken_analyzer.analyze(bundle, report_date="2026-12-14", run_id="run_double_broken_json")
+        )
+    assert len(always_broken_llm.calls) == 2

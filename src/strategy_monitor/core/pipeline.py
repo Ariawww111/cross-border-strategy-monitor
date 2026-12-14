@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from strategy_monitor.config import AppConfig
@@ -74,7 +75,7 @@ def configure_logging(log_dir: Path, *, level: int = logging.INFO) -> Path:
         for h in pkg_logger.handlers
     )
     if not has_console:
-        ch = logging.StreamHandler()
+        ch = logging.StreamHandler(sys.stdout)
         ch.setLevel(level)
         ch.setFormatter(logging.Formatter("%(levelname)-7s | %(message)s"))
         pkg_logger.addHandler(ch)

@@ -59,6 +59,7 @@ def test_load_real_app_config_without_reading_dotenv() -> None:
     assert cfg.settings.network.request_timeout_seconds > 0
     assert cfg.settings.network.network_retry_delays_seconds == [2, 4, 8, 10, 10, 10]
     assert cfg.settings.schedule.default_daily_time == "00:00"
+    assert cfg.settings.llm.max_tokens == 8192
     assert cfg.settings.notification.subject_prefix_map["P0"] == "[P0异动]"
     assert cfg.effective_proxy_url == "http://127.0.0.1:7897"
 

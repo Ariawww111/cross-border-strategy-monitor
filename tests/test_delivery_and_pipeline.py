@@ -26,7 +26,11 @@ from strategy_monitor.context import NullContextProvider
 from strategy_monitor.core.archiver import LocalArchiver, write_critical_error_file
 from strategy_monitor.core.network import DualChannelHttpClient
 from strategy_monitor.core.notifier import SMTPDeliveryError, SMTPNotifier
-from strategy_monitor.core.pipeline import PipelineRunResult, run_monitor_pipeline
+from strategy_monitor.core.pipeline import (
+    PipelineRunResult,
+    configure_logging,
+    run_monitor_pipeline,
+)
 from strategy_monitor.core.renderer import BriefRenderer
 from strategy_monitor.core.storage import StateStorage
 from strategy_monitor.models import (
@@ -744,6 +748,30 @@ def test_cli_subcommands_and_windows_deploy_scripts(
     run_text = run_ps1.read_text(encoding="utf-8")
     reg_text = reg_ps1.read_text(encoding="utf-8")
     assert "strategy_monitor" in run_text
+    # Ensure PowerShell 5.1 does not abort on native stderr logs during Python execution
+    assert '$ErrorActionPreference = "Continue"' in run_text
+    assert "ErrorRecord" in run_text
     assert "-WakeToRun" in reg_text
     assert "-StartWhenAvailable" in reg_text
     assert "00:00" in reg_text
+
+    # Verify console logging streams to stdout (prevents PowerShell 5.1 NativeCommandError)
+    import logging
+    import sys
+
+    pkg_logger = logging.getLogger("strategy_monitor")
+    saved_handlers = list(pkg_logger.handlers)
+    try:
+        pkg_logger.handlers.clear()
+        configure_logging(tmp_path / "log_check")
+        stream_handlers = [
+            h
+            for h in pkg_logger.handlers
+            if isinstance(h, logging.StreamHandler) and not hasattr(h, "baseFilename")
+        ]
+        assert len(stream_handlers) == 1
+        assert stream_handlers[0].stream is sys.stdout
+    finally:
+        for h in list(pkg_logger.handlers):
+            h.close()
+        pkg_logger.handlers[:] = saved_handlers

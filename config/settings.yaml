@@ -18,7 +18,7 @@ network:
 
 llm:
   temperature: 0.2
-  max_tokens: 4096
+  max_tokens: 8192
   request_timeout_seconds: 90.0
   max_retries: 2
   # 单条资讯投喂给大模型的摘要截断上限（字符）

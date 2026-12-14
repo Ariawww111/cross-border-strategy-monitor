@@ -35,6 +35,8 @@ $StartBanner = "=== [$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Starting strateg
 Add-Content -Path $LogFile -Value $StartBanner -Encoding UTF8
 
 Push-Location $RepoRoot
+$PrevErrorActionPreference = $ErrorActionPreference
+$ExitCode = 1
 try {
     $env:PYTHONPATH = Join-Path $RepoRoot "src"
     $CmdArgs = @("-m", "strategy_monitor", "run")
@@ -42,14 +44,29 @@ try {
         $CmdArgs += $ExtraArgs
     }
 
+    # Windows PowerShell 5.1 converts native stderr output into ErrorRecord on 2>&1,
+    # which aborts immediately under $ErrorActionPreference = "Stop".
+    # Switch to Continue around native Python execution and check $LASTEXITCODE instead.
+    $ErrorActionPreference = "Continue"
     & $PythonExe @CmdArgs 2>&1 | ForEach-Object {
-        $line = $_.ToString()
+        $line = if ($_ -is [System.Management.Automation.ErrorRecord]) {
+            $_.ToString()
+        } else {
+            "$($_)"
+        }
         Add-Content -Path $LogFile -Value $line -Encoding UTF8
         Write-Output $line
     }
-    $ExitCode = $LASTEXITCODE
+    $ExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+}
+catch {
+    $errLine = "=== [$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] PowerShell wrapper error: $($_.Exception.Message) ==="
+    Add-Content -Path $LogFile -Value $errLine -Encoding UTF8
+    Write-Output $errLine
+    $ExitCode = 1
 }
 finally {
+    $ErrorActionPreference = $PrevErrorActionPreference
     Pop-Location
 }
 
