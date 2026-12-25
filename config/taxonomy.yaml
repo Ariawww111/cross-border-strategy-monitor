@@ -340,6 +340,43 @@ prefilter_rules:
         - "海外"
         - "跨境"
 
+  # v2 上游信源 L3 降级规则：问答页/论坛 URL 或未核实传闻文本特征一律降级为 L3_自媒体传闻
+  l3_downgrade_url_patterns:
+    - "/question/"
+    - "/forum/"
+    - "/thread/"
+    - "/bbs/"
+    - "/ask/"
+    - "zhihu.com"
+    - "reddit.com"
+    - "xiaohongshu.com"
+
+  l3_downgrade_text_cues:
+    - "圈内流传"
+    - "群内流传"
+    - "网传"
+    - "据传"
+    - "多位商家反馈"
+    - "多位卖家反馈"
+    - "有商家反馈"
+    - "有卖家反馈"
+    - "部分卖家反馈"
+    - "部分中国卖家反映"
+    - "卖家反映"
+    - "商家反映"
+
+  # v2 范围外平台词典（用于代码层“文本实体 <-> 平台字段一致性”校验，拦截强行套壳 5 平台的非监控平台内容）
+  out_of_scope_platform_terms:
+    - "亚马逊"
+    - "Amazon"
+    - "eBay"
+    - "Walmart"
+    - "沃尔玛"
+    - "Etsy"
+    - "AliExpress"
+    - "速卖通"
+    - "独立站"
+
 # L3 App Store 纯修 Bug / 通用套话正则（命中且无其他实质功能条目的版本变更自动折叠）
 boilerplate_release_note_patterns:
   - "^bug fixes[,\\.\\s]*(and|&)?[,\\.\\s]*(performance|stability|user experience)[a-z\\s,.!]*$"

@@ -244,6 +244,9 @@ class PreFilterRulesConfig(BaseModel):
     entertainment_blacklist_terms: list[str] = Field(default_factory=list)
     ignored_source_prefixes: list[str] = Field(default_factory=list)
     ambiguous_brand_rules: list[AmbiguousBrandRule] = Field(default_factory=list)
+    l3_downgrade_url_patterns: list[str] = Field(default_factory=list)
+    l3_downgrade_text_cues: list[str] = Field(default_factory=list)
+    out_of_scope_platform_terms: list[str] = Field(default_factory=list)
 
 
 class ConfidenceRulesConfig(BaseModel):

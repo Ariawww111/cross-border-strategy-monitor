@@ -446,6 +446,52 @@ class GuardedBriefResult:
     dropped_cards: tuple[CardValidationFailure, ...] = ()
 
 
+def _compile_word_pattern(term: str) -> re.Pattern[str]:
+    cleaned = term.strip()
+    starts_ascii = cleaned[0].isascii() and cleaned[0].isalnum()
+    ends_ascii = cleaned[-1].isascii() and cleaned[-1].isalnum()
+    prefix = r"(?<![a-z0-9])" if starts_ascii else ""
+    suffix = r"(?![a-z0-9])" if ends_ascii else ""
+    return re.compile(f"{prefix}{re.escape(cleaned)}{suffix}", re.IGNORECASE)
+
+
+def _check_platform_text_consistency(
+    event_title: str,
+    summary: str,
+    claimed_platforms: list[PlatformName],
+    matched_entries: list[SignalPoolEntry],
+    taxonomy: TaxonomyConfig,
+) -> str | None:
+    """Guardrail 4: Reject cards whose text targets out-of-scope platforms (e.g. Amazon)
+    while none of the claimed 5 platforms actually appear in card text or bound source titles.
+    """
+    oos_terms = taxonomy.prefilter_rules.out_of_scope_platform_terms
+    if not oos_terms:
+        return None
+
+    card_text = f"{event_title} {summary}".strip()
+    source_titles = " ".join(e.title for e in matched_entries)
+    full_text = f"{card_text} {source_titles}".strip()
+
+    # Check if any claimed target platform (or its configured alias) appears in card or source title
+    claimed_set = set(claimed_platforms)
+    for p_cfg in taxonomy.platforms:
+        if p_cfg.name not in claimed_set:
+            continue
+        for alias in [p_cfg.name.value, *p_cfg.aliases]:
+            if _compile_word_pattern(alias).search(full_text):
+                return None
+
+    # No claimed 5-platform appears; check if an out-of-scope platform is the actual subject
+    oos_hits = [t for t in oos_terms if _compile_word_pattern(t).search(card_text)]
+    if oos_hits:
+        return (
+            f"Scope out: card text mentions out-of-scope platform(s) {oos_hits} "
+            f"without mentioning claimed platform(s) {[p.value for p in claimed_platforms]}."
+        )
+    return None
+
+
 def _guard_single_event_card(
     idx: int,
     item: Any,
@@ -453,6 +499,7 @@ def _guard_single_event_card(
     pool: SignalPool,
     normalizer: TaxonomyNormalizer,
     max_sev_map: dict[ConfidenceTier, SeverityLevel],
+    taxonomy: TaxonomyConfig | None = None,
 ) -> StrategyEventCard:
     """Validate and rule-guard a single ``key_events`` item into a ``StrategyEventCard``."""
     if not isinstance(item, dict):
@@ -554,6 +601,20 @@ def _guard_single_event_card(
             f"key_events[{idx}] ({event_title!r}) did not map to any valid PlatformName."
         )
 
+    # Guardrail 4: Text-entity <-> platform-field consistency check (blocks scope_out leakage)
+    if taxonomy is not None:
+        scope_err = _check_platform_text_consistency(
+            event_title,
+            str(item.get("summary") or ""),
+            platforms,
+            matched_entries,
+            taxonomy,
+        )
+        if scope_err is not None:
+            raise AnalyzerValidationError(
+                f"key_events[{idx}] ({event_title!r}) failed platform consistency guard: {scope_err}"
+            )
+
     # Guardrail 1: Code-computed max(L1 > L2 > L3) confidence from bound authentic sources
     if matched_entries:
         effective_conf = ConfidenceTier.highest(e.confidence_tier for e in matched_entries)
@@ -634,6 +695,7 @@ def _apply_rule_guards_detailed(
                 pool=pool,
                 normalizer=normalizer,
                 max_sev_map=max_sev_map,
+                taxonomy=taxonomy,
             )
         except AnalyzerValidationError as exc:
             dropped_cards.append(
@@ -830,7 +892,9 @@ def _build_triage_prompts(chunk_lines: list[str], max_select: int) -> tuple[str,
         "（TikTok Shop、Lazada、Temu、SHEIN、Shopee）的【平台策略层动态】"
         "（补贴与价格政策、商家佣金与扶持政策、流量与达人佣金规则、托管模式、"
         "类目扩张、物流时效、大促玩法、美国与东南亚合规）直接相关的条目编号。\n"
-        "剔除纯卖家店铺实操教程、泛娱乐八卦或无关宏观新闻。"
+        "注意：\n"
+        "1. 必须保留英文/海外信源中涉及东南亚或欧美政府直接干预电商平台费率、佣金冻结、关税或清关政策的新闻（即使标题未逐一列举平台名，只要涉及 online platforms / e-commerce platforms fees/tariffs 也应保留）；\n"
+        "2. 剔除纯亚马逊/独立站/国内电商新闻、卖家个人实操问答、泛娱乐八卦或无关宏观新闻。\n"
         '只输出严格 JSON 对象，格式为：{"selected_ids": ["A001", "A003"]}。'
     )
     user_prompt = (
@@ -850,22 +914,37 @@ def _build_main_analysis_prompts(
     dimensions_list = "、".join(d.value for d in StrategyDimension)
 
     system_prompt = f"""你是服务于跨境电商战略与平台策略运营团队的首席竞品分析 Agent。
-你的核心任务是将当日外部资讯与 App 发版信号转译为【平台策略博弈视角】简报，严禁退化为“卖家开店实操攻略”。
+你的核心任务是将当日外部资讯与 App 发版信号转译为【平台策略博弈视角】简报，严禁退化为“卖家开店实操攻略”或“行业大新闻搬运”。
 
-【监测范围】
+【监测范围（R0 硬边界）】
 - 五大平台（platforms 只能从中选取）：{platforms_list}
 - 八大策略维度（dimensions 只能从中选取）：{dimensions_list}
-- 重要度分级（severity）：P0（重大异动：官方落地或权威确认的核心费率/托管模式/重大合规关税变动）、P1（重要关注：中度策略动作，或高影响但仅 L3 传闻待核实）、常规
-- 信源置信度（confidence_tier）：L1_官方实锤、L2_权威媒体、L3_自媒体传闻（注意：L3_自媒体传闻最高只能标 P1，严禁标 P0）
+- **严禁范围越界**：若新闻主体是亚马逊（Amazon）、eBay、Walmart、独立站等非五大平台，直接忽略不输出，严禁强行套壳归入五大平台。
 
-【强制分析准则】
-1. 同事件多源归并：同一策略事件若有多篇媒体报道，必须合并为 1 张重点动态卡片，并在 source_ids 与 urls 中完整保留该事件涉及的全部原始输入编号与原始 URL，切勿编造任何未在输入池出现的链接。
-2. 平台策略运营三问（每张 key_events 卡片必填、严禁留空）：
-   - platform_intent：平台推此策略的核心意图是什么（拉新供给 / 提 Take Rate / 降补贴控亏损 / 抢占用户价格心智 / 应对监管合规）？
-   - ecosystem_impact：对商家侧、达人侧、用户侧/价格力等双边生态分别产生什么博弈影响？
-   - strategy_implications：对平台策略运营团队有何预警、对标参考或可排查动作？
-3. 精炼聚焦输出：key_events 聚焦当日最重要的 3~8 张核心平台策略动态卡片（同事件充分合并、每字段简洁精炼，避免冗长导致 JSON 截断）；字符串内部如需引用请使用中文引号「」或正确转义双引号。
-4. 只输出严格合法的 JSON 对象，结构如下：
+【分级与判级硬规则（R1–R7，必须逐条核验）】
+- **R1 主体与监管二分**：观测对象是「平台策略」，判断标准是事件是否直接改变或迫使平台改变卖家侧规则：
+  1. 平台对卖家的规则动作（佣金/费率、保证金、准入、罚则、结算账期、托管/履约规则）→ 按范围与时效评 P0/P1；
+  2. 政府/监管**直接干预**五平台费率、关税或清关成本（如冻结佣金、包裹关税/清关新政），平台必须响应 → 评 **P1**（已生效或 ≤7 天生效且直接压成本可评 P0）；
+  3. 企业自身行为（平台被罚/和解、建仓/租仓资本开支、融资、人事、单品安全召回）及**泛立法提案/对平台自身罚款**（平台暂无需改卖家策略）→ 最高 **常规**；
+  4. 招商推广软文、大促战报、单个卖家投放复盘/经验帖 → 最高 **常规**（纯噪音直接不入选）。
+- **R2 时效窗口**：距生效/上线 **>90 天**或无生效日的远期扩张计划 → 最高 **常规**；新站点开放/招商仅在“已公布费率”或“已开放招商且距截止 ≤30 天或距上线 ≤90 天”时可评 P1。
+- **R3 去数字幻觉**：罚款金额（如 1 亿美元/19 亿欧元）、投资额、仓库面积、GMV 增长率等数字**不参与判级**；级别只看“对象、范围、生效日、信源”。
+- **R4 信源与 L3 封顶**：
+  - `L1_官方实锤` 或明确引用官方公告/生效日的 `L2_权威媒体` 可评 P0；
+  - `L3_自媒体传闻`（含问答页、论坛、圈内流传、商家反馈）**严禁评 P0**；仅涉及资金/结算/佣金/封店高危类目时可评 P1 且必须标记 `"needs_verification": true`，其余卖家经验/吐槽最高 **常规**。
+- **R5 P0 三条件全中 + 原子事件拆分**：
+  - P0 必须同时满足：① 全平台或主力站点主流模式；② 直接动成本/流量/资格/处罚；③ 已生效或 ≤7 天行动窗口；④ L1 或引用官方公告的 L2。缺任一条降 P1 或常规。
+  - **1 张卡片 = 1 个独立原子事件**：同事件的多篇报道须合并为 1 张卡并保留全部原始 source_ids/urls；**严禁把同一平台的无关新闻（如罚款 + 租仓、推广软文 + 大促战报）强行拼成一张卡**。
+  - **取消条数下限**：按真实有效策略事件输出 **0~8 张**卡片，宁缺毋滥，今日无重大策略事件时可输出 0~2 张。
+- **R7 先写应对再定级自检**：决定给 P0 前先写 `strategy_implications`；若写不出“24 小时内、谁、做什么具体决定”，严禁给 P0。
+
+【平台策略运营三问与文案规范（每张 key_events 必填）】
+- `platform_intent`：只写原文明示动机；合理商业推断必须显式加前缀「【推断】」，严禁把自造动机写成既定事实。
+- `ecosystem_impact`：清晰给出受影响对象（商家/达人/用户/平台）、变化方向与传导链，避免空泛常识排列。
+- `strategy_implications`：**禁用“预警团队、对标参考、可排查动作、建议关注、评估”等模板套话**；每条建议必须包含「时间窗口 + 具体动作 + 负责方/对象」；若涉及 `needs_verification: true`，必须写明核实渠道与 24 小时核实期限。
+
+【输出格式】
+只输出严格合法的 JSON 对象（字符串内引用请用中文引号「」或正确转义双引号），结构如下：
 {{
   "tldr": ["核心结论1（3句话内看懂今日重点）", "核心结论2"],
   "radar_table": [
@@ -880,16 +959,16 @@ def _build_main_analysis_prompts(
   ],
   "key_events": [
     {{
-      "event_title": "事件标题",
+      "event_title": "单一原子事件标题",
       "platforms": ["TikTok Shop"],
       "dimensions": ["商家佣金与扶持政策"],
       "severity": "P0",
       "confidence_tier": "L1_官方实锤",
       "needs_verification": false,
-      "summary": "事实摘要",
-      "platform_intent": "回答第1问：平台意图",
-      "ecosystem_impact": "回答第2问：双边生态影响",
-      "strategy_implications": "回答第3问：策略启示与应对选项",
+      "summary": "事实摘要（注明生效日/时间窗口）",
+      "platform_intent": "回答第1问：原文明示动机（推断须标【推断】）",
+      "ecosystem_impact": "回答第2问：对象+方向+传导链",
+      "strategy_implications": "回答第3问：时间+具体动作+负责方（禁用模板词）",
       "source_ids": ["A001", "A002"],
       "urls": ["https://..."]
     }}
@@ -929,7 +1008,7 @@ def _build_json_format_retry_prompt(
         f"{original_user_prompt}\n\n"
         f"【重要重试提醒】上一次输出的 JSON 无法解析或顶层结构不合法（错误：{error_reason}）。\n"
         "请重新输出严格合法且完整的 JSON 对象：\n"
-        "1. 聚焦最重要的 3~6 张高价值平台策略事件卡片（同事件充分归并、字段表述精炼，避免输出超长截断）；\n"
+        "1. 聚焦最重要的 0~6 张高价值平台策略事件卡片（1 卡 1 原子事件、字段表述精炼，避免输出超长截断）；\n"
         "2. 字符串内严禁出现未转义的英文双引号或非法换行，引用请改用中文引号「」；\n"
         "3. 确保所有大括号、中括号和逗号严格闭合，且只输出纯 JSON 对象。"
     )

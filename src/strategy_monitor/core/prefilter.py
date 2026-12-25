@@ -7,7 +7,7 @@ import logging
 import re
 
 from strategy_monitor.config import TaxonomyConfig
-from strategy_monitor.models import PlatformName, PreFilterMode, RawItem
+from strategy_monitor.models import ConfidenceTier, PlatformName, PreFilterMode, RawItem
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +89,29 @@ class LocalPreFilter:
         self._entertainment_blacklist_patterns = [
             (term, _compile_term_pattern(term)) for term in rules.entertainment_blacklist_terms
         ]
+        self._l3_url_patterns = [
+            (pat.strip(), re.compile(re.escape(pat.strip()), re.IGNORECASE))
+            for pat in rules.l3_downgrade_url_patterns
+            if pat.strip()
+        ]
+        self._l3_text_cue_patterns = [
+            (term, _compile_term_pattern(term)) for term in rules.l3_downgrade_text_cues if term.strip()
+        ]
+
+    def classify_confidence_tier(self, item: RawItem) -> tuple[ConfidenceTier, str | None]:
+        """Downgrade UGC/forum URLs or unverified rumor text cues to ``L3_自媒体传闻``."""
+        url_str = (item.url or "").strip()
+        for pat_str, pat in self._l3_url_patterns:
+            if pat.search(url_str):
+                return (ConfidenceTier.L3_RUMOR, f"url:{pat_str}")
+
+        if item.confidence_tier != ConfidenceTier.L1_OFFICIAL:
+            combined = f"{item.title} {item.summary}".strip()
+            for cue, cue_pat in self._l3_text_cue_patterns:
+                if cue_pat.search(combined):
+                    return (ConfidenceTier.L3_RUMOR, f"text:{cue}")
+
+        return (item.confidence_tier, None)
 
     def _clean_text(self, title: str, summary: str) -> str:
         text = f"{title} {summary}".strip()
@@ -256,9 +279,21 @@ class LocalPreFilter:
         for item in items:
             decision = self.evaluate_text(item.title, item.summary, mode)
             if decision.kept:
-                enriched = item.model_copy(
-                    update={"matched_platforms": list(decision.matched_platforms)}
-                )
+                new_tier, downgrade_reason = self.classify_confidence_tier(item)
+                updates: dict[str, object] = {
+                    "matched_platforms": list(decision.matched_platforms),
+                }
+                if new_tier != item.confidence_tier:
+                    updates["confidence_tier"] = new_tier
+                    logger.info(
+                        "[PREFILTER-L3-DOWNGRADE] %s -> %s (%s) | title=%s | url=%s",
+                        item.confidence_tier.value,
+                        new_tier.value,
+                        downgrade_reason,
+                        item.title,
+                        item.url,
+                    )
+                enriched = item.model_copy(update=updates)
                 kept.append(enriched)
             else:
                 filtered_out += 1
